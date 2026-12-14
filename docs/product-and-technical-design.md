@@ -713,7 +713,7 @@ Phase 3A-1 实现状态（2026-11-13）：已完成独立 Environments 页面，
 
 Phase 3A-2 实现状态（2026-11-20）：已完成 DSH Workspace 选择、canonical path/Git repository/worktree identity 探测、候选置信度与原因、用户确认/拆分、持久 ProjectLink，并验证关联 revision 变化会令旧 Import Plan 过期；Git remote 在进入 hash 前移除 userinfo/query/fragment，不读取凭证。
 
-Phase 3B 实现状态（2026-11-23）：已完成 Claude Code `commands/*.md`、项目 `.claude/commands/*.md` 与 Codex 兼容旧格式 `prompts/*.md` 的静态 Prompt Command 发现和 DSH scoped command wrapper；只展开 `$ARGUMENTS`/`{{ input }}` 等文本占位符并通过 `agent.steer` 提交用户消息，不执行参数或来源代码。带 shell/exec/hook/allowed-tools/tool frontmatter、shell code fence、可执行位或敏感内容的文件均阻塞。
+Phase 3B 实现状态（2026-12-14）：已完成 Claude Code `commands/*.md`、项目 `.claude/commands/*.md` 与 Codex 兼容旧格式 `prompts/*.md` 的静态 Prompt Command 发现和 DSH scoped command wrapper；只展开 `$ARGUMENTS`/`{{ input }}` 等文本占位符并通过 `agent.steer` 提交用户消息，不执行参数或来源代码。带 shell/exec/hook/allowed-tools/tool frontmatter、shell code fence、可执行位或敏感内容的文件均阻塞。同一 imported environment 中的同名来源命令在计划阶段冲突；若目标 environment ID 被外部 preset 占用则整组阻塞。DSH 全局同名 Command 不算冲突，因为 imported preset 的 Agent-scoped 定义按正式契约安全覆盖全局层。冷启动恢复会从持久 materialization 重建 command catalog 配置并重新验证 preset composition。当前以 DSH `0.3.0-rc.1` 完成 Host/Client 激活检查和自动测试；真实会话 slash 菜单展示与提交因 Desktop 私有认证无法供独立自动浏览器复用，仍列为人工验收项。
 
 后续范围：
 
@@ -740,7 +740,8 @@ Phase 3B 实现状态（2026-11-23）：已完成 Claude Code `commands/*.md`、
 
 ### 14.1 已核实事实
 
-- 当前仓库只有 README、方案文档和 `.gitignore`，尚无功能实现和 Git commit。
+- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2 与 Phase 3B，并以 DSH `0.3.0-rc.1` 完成当前运行验证。
+- 当前仓库采用 TypeScript 单 package、Vitest、tsdown 和 Zod，并包含 Host/Client bundle、Remote contract、storage domain 与自动测试。
 - DSH 当前提供 `settings.section`、`storageDomain`、`subprocess`、`systemPrompt`、`skills`、`agentPresets`、`commands`、`subagents` 和安全 settings view 等契约，具体见第 4 节。
 - DSH 插件 UI 应使用 locale 和 theme tokens，不依赖私有 Client UI 包。
 - 插件全局迁移状态应存入自己的 storage domain，不写入 DSH Session 自定义业务事件。
@@ -752,31 +753,28 @@ Phase 3B 实现状态（2026-11-23）：已完成 Claude Code `commands/*.md`、
 3. 中间模型保持 vendor-neutral，DSH 是当前 managed target，未来可成为导出 source。
 4. 导入内容默认进入来源独立的 DSH environment/preset，不污染全局默认 Agent。
 5. 第一版不自动合并 Claude 和 Codex 来源。
-6. Phase 0 只做 Instructions、项目规则和 Skills 的只读发现与兼容性评估。
-7. Phase 1 只生成计划；Phase 2 才在 DSH runtime 生效。
+6. 当前发现范围包括 Instructions、项目规则、Skills 和静态 Prompt Commands；来源端始终只读。
+7. 所有 DSH runtime 变更必须来自未过期的不可变计划，并经用户明确确认。
 8. 端点只读不等于零落盘：允许保存脱敏的插件派生数据。
 9. 带 scripts 的 Skill 是 High；扫描不执行，导入不自动赋予执行信任。
 10. Forbidden 类别不可通过设置解锁。
 
 ### 14.3 待验证假设
 
-- Claude Code、Codex 各来源目录和公开接口在目标版本上的稳定格式。
-- Instructions 和 project rules 到 DSH scope 的精确映射。
-- 导入 preset 的动态持久化和版本保留实现。
-- Skills resource base 在不同 workspace 和 platform 下的安全寻址方式。
-- Commands 与 Agent definitions 中可安全、等价迁移的最小子集。
+- Claude Code、Codex 各来源目录在未来版本上的兼容矩阵和弃用策略。
+- Skills references/assets 作为 DSH resource base 的完整安全寻址方式。
+- Agent definitions 中可安全、等价迁移的最小子集。
+- Conversations 元数据与官方 Markdown 导出的稳定公开接口。
 - 未来 DSH → 目标 Harness 的公开写入能力。
 
-## 15. 开始实现前仍需确认
+## 15. 后续产品决定
 
-以下决定不阻塞本次文档修订，但会影响实现：
+以下决定不阻塞当前实现，但会影响后续阶段：
 
-1. 产品最终名称和图标方向。
-2. 首发平台是否仅 macOS；Windows/Linux 会扩大路径、进程和锁测试矩阵。
-3. 工程采用 TypeScript 单 package，还是纯 JavaScript 最小 bundle。
-4. 测试 runner 是否允许引入 Vitest；新增依赖需单独批准。
-5. Phase 0 storage 的最终保留期和卸载清理行为。
-6. 导入 environment 的产品命名，以及是否允许用户选择“提升为全局贡献”。
-7. Skills scripts 在 Phase 2 是默认完全不提供，还是只作为不可执行 resource 暴露。
-8. Conversations 固定在 Phase 3，正文索引的实现方式后续单独评审。
-9. “低成本切换”的市场表述是否采用本方案中的有限承诺，避免暗示所有平台专属数据无损迁移。
+1. 产品最终名称、图标和发布渠道。
+2. Windows/Linux 支持时间；新增平台会扩大路径、进程和锁测试矩阵。
+3. storage 保留期、卸载清理和跨表事务补偿策略。
+4. 是否允许用户将 imported environment 明确提升为全局贡献；默认仍保持来源隔离。
+5. Skills references/assets 的完整 resource base；scripts 继续保持不可执行。
+6. Conversations 正文索引方式；默认关闭，先交付元数据和官方导出。
+7. “低成本切换”的市场表述继续采用有限承诺，不暗示平台专属数据无损迁移。

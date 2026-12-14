@@ -70,6 +70,7 @@ function compareArtifact(
   const targetEnvironmentId = `imported-${artifact.source.endpointId}`
   const targetKey = `${targetEnvironmentId}:${identityKey(artifact.identity)}`
   const currentTarget = target.artifacts.find((candidate) => candidate.key === targetKey)
+  const targetEnvironment = target.artifacts.find((candidate) => candidate.kind === 'environment' && candidate.logicalName === targetEnvironmentId)
   const baseline = baselines.get(artifactKey)
   const compatibility = assessForDsh(artifact)
   const hasScripts = artifact.resources.some((resource) => resource.kind === 'script')
@@ -78,7 +79,11 @@ function compareArtifact(
   let state: ImportPlanOperation['state'] = 'proposed'
   let action: ImportPlanOperation['action'] = currentTarget ? 'update' : 'register'
 
-  if (compatibility.level === 'blocked' || compatibility.risk === 'forbidden') {
+  if (targetEnvironment?.ownership === 'external') {
+    state = 'blocked'
+    action = 'skip'
+    reasons.push('target-environment-owned-externally')
+  } else if (compatibility.level === 'blocked' || compatibility.risk === 'forbidden') {
     state = 'blocked'
     action = 'skip'
     reasons.push(...compatibility.blockers)

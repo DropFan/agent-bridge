@@ -10,6 +10,8 @@ Phase 3B 静态 Prompt Commands 已实现：在 ProjectLink 之上，增加 Clau
 
 当前版本只 materialize Agent Bridge 自己管理的 Instructions、无脚本 Skills 与静态 Prompt Commands；不会修改 Claude Code、Codex 或项目文件，不传播删除，也不会自动处理 High/Forbidden 类别。
 
+当前以 DSH `0.3.0-rc.1` 构建并运行：Host 插件和 Settings 页面已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交仍保留为人工验收项。
+
 ## 当前主路径
 
 ```text
@@ -23,7 +25,7 @@ Codex ───────┘
 - 用户级和项目级 Instructions
 - `AGENTS.md` / `CLAUDE.md`
 - Skills 及其静态 references、assets 和 scripts
-- 后续阶段的 Commands、Agent definitions、无秘密 MCP 定义和插件安装意图
+- 静态 Prompt Commands；后续阶段扩展 Agent definitions、无秘密 MCP 定义和插件安装意图
 - 项目关联信息
 - 后续阶段的历史对话只读索引和经审批的记忆候选
 
@@ -52,9 +54,9 @@ Codex ───────┘
 ## 计划阶段
 
 1. 只读发现 Claude Code/Codex 数据并评估 DSH 兼容性。
-2. 为 Instructions、项目规则和 Skills 生成不可变 DSH 导入计划。
+2. 为 Instructions、项目规则、Skills 和静态 Prompt Commands 生成不可变 DSH 导入计划。
 3. 将获批内容安全导入独立 DSH 环境，并完成验证和回滚闭环。
-4. 扩展 Commands、Agent definitions、MCP/Plugin 意图、项目和对话索引。
+4. 扩展 Agent definitions、MCP/Plugin 意图和对话索引。
 5. 支持从 DSH 导出到其他 Harness、记忆候选和受控自动化。
 
 ## 开发验证

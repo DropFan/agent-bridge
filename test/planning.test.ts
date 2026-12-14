@@ -49,6 +49,11 @@ describe('Phase 1 import planning', () => {
     expect(plan.operations[0]).toMatchObject({ state: 'proposed', targetKind: 'command-wrapper', risk: 'medium' })
   })
 
+  it('外部插件占用 imported environment ID 时阻塞整个目标', () => {
+    const plan = generateImportPlan(snapshot([artifact()]), target([{ key: 'imported-claude-code:environment:user::imported-claude-code', kind: 'environment', logicalName: 'imported-claude-code', ownership: 'external' }]), new Map(), { scanRevision: 3 })
+    expect(plan.operations[0]).toMatchObject({ state: 'blocked', action: 'skip', reasons: ['target-environment-owned-externally'] })
+  })
+
   it('同一环境中的同名 Commands 在计划阶段冲突', () => {
     const first = artifact({ identity: { kind: 'command', scope: 'user', logicalName: 'review' }, normalizedContent: 'A', contentHash: 'a', command: { name: 'review', promptTemplate: 'A' } })
     const second = artifact({ identity: { kind: 'command', scope: 'project', logicalName: 'review', projectKey: '/repo' }, normalizedContent: 'B', contentHash: 'b', command: { name: 'review', promptTemplate: 'B' } })
