@@ -713,7 +713,7 @@ Phase 3A-1 实现状态（2026-11-13）：已完成独立 Environments 页面，
 
 Phase 3A-2 实现状态（2026-11-20）：已完成 DSH Workspace 选择、canonical path/Git repository/worktree identity 探测、候选置信度与原因、用户确认/拆分、持久 ProjectLink，并验证关联 revision 变化会令旧 Import Plan 过期；Git remote 在进入 hash 前移除 userinfo/query/fragment，不读取凭证。
 
-Phase 3B 实现状态（2026-12-14）：已完成 Claude Code `commands/*.md`、项目 `.claude/commands/*.md` 与 Codex 兼容旧格式 `prompts/*.md` 的静态 Prompt Command 发现和 DSH scoped command wrapper；只展开 `$ARGUMENTS`/`{{ input }}` 等文本占位符并通过 `agent.steer` 提交用户消息，不执行参数或来源代码。带 shell/exec/hook/allowed-tools/tool frontmatter、shell code fence、可执行位或敏感内容的文件均阻塞。同一 imported environment 中的同名来源命令在计划阶段冲突；若目标 environment ID 被外部 preset 占用则整组阻塞。DSH 全局同名 Command 不算冲突，因为 imported preset 的 Agent-scoped 定义按正式契约安全覆盖全局层。冷启动恢复会从持久 materialization 重建 command catalog 配置并重新验证 preset composition。当前以 DSH `0.3.0-rc.1` 完成 Host/Client 激活检查和自动测试；真实会话 slash 菜单展示与提交因 Desktop 私有认证无法供独立自动浏览器复用，仍列为人工验收项。
+Phase 3B 实现状态（2026-12-17）：已完成 Claude Code `commands/*.md`、项目 `.claude/commands/*.md` 与 Codex 兼容旧格式 `prompts/*.md` 的静态 Prompt Command 发现和 DSH scoped command wrapper；只展开 `$ARGUMENTS`/`{{ input }}` 等文本占位符并通过 `agent.steer` 提交用户消息，不执行参数或来源代码。带 shell/exec/hook/allowed-tools/tool frontmatter、shell code fence、可执行位或敏感内容的文件均阻塞。同一 imported environment 中的同名来源命令在计划阶段冲突；若目标 environment ID 被外部 preset 占用则整组阻塞。DSH 全局同名 Command 不算冲突，因为 imported preset 的 Agent-scoped 定义按正式契约安全覆盖全局层。冷启动恢复会从持久 materialization 重建 command catalog 配置并重新验证 preset composition。当前以 DSH `0.3.0-rc.3` 完成 Host/Client 激活检查和自动测试；真实会话 slash 菜单展示与提交因 Desktop 私有认证无法供独立自动浏览器复用，仍列为人工验收项。
 
 后续范围：
 
@@ -740,7 +740,7 @@ Phase 3B 实现状态（2026-12-14）：已完成 Claude Code `commands/*.md`、
 
 ### 14.1 已核实事实
 
-- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2 与 Phase 3B，并以 DSH `0.3.0-rc.1` 完成当前运行验证。
+- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2 与 Phase 3B，并以 DSH `0.3.0-rc.3` 完成当前运行验证。
 - 当前仓库采用 TypeScript 单 package、Vitest、tsdown 和 Zod，并包含 Host/Client bundle、Remote contract、storage domain 与自动测试。
 - DSH 当前提供 `settings.section`、`storageDomain`、`subprocess`、`systemPrompt`、`skills`、`agentPresets`、`commands`、`subagents` 和安全 settings view 等契约，具体见第 4 节。
 - DSH 插件 UI 应使用 locale 和 theme tokens，不依赖私有 Client UI 包。

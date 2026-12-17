@@ -10,7 +10,7 @@ Phase 3B 静态 Prompt Commands 已实现：在 ProjectLink 之上，增加 Clau
 
 当前版本只 materialize Agent Bridge 自己管理的 Instructions、无脚本 Skills 与静态 Prompt Commands；不会修改 Claude Code、Codex 或项目文件，不传播删除，也不会自动处理 High/Forbidden 类别。
 
-当前以 DSH `0.3.0-rc.1` 构建并运行：Host 插件和 Settings 页面已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交仍保留为人工验收项。
+当前以 DSH `0.3.0-rc.3` 构建并运行：Host 插件和 Settings 页面已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交仍保留为人工验收项。
 
 ## 当前主路径
 

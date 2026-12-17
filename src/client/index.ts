@@ -1,4 +1,4 @@
-import remoteContribution from './remote.js'
+import { createRemoteContribution } from './remote.js'
 
 declare global {
   interface Window {
@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
   id: '@local/agent-bridge',
   factory(require) {
     const React = require('react')
+    const { z } = require('zod')
+    const remoteContribution = createRemoteContribution(z)
     const h = React.createElement
     const css = `
 .agent-bridge{color:var(--dsw-alias-label-primary);max-width:1160px;margin:0 auto;padding:20px 24px 40px;font-size:14px;line-height:1.45}.agent-bridge *{box-sizing:border-box}
@@ -283,6 +285,7 @@ window.__ModuleLoader__.load({
         'unsafe-or-unsupported-command': ['Command contains executable or unsupported behavior', '命令含执行逻辑或不受支持的行为'],
         'duplicate-command-name': ['Multiple source commands would register the same name', '多个来源命令会注册同一个名称，请先消歧'],
         'target-observation-incomplete': ['DSH target state is incomplete', 'DSH 目标状态不完整'],
+        'managed-target-unavailable': ['A managed DSH environment is missing or unhealthy', '受管 DSH 环境缺失或状态异常'],
         'target-environment-owned-externally': ['The target environment ID is owned outside Agent Bridge', '目标环境 ID 已被 Agent Bridge 之外的插件占用'],
         'canonical-path-match': ['Canonical paths are identical', '规范路径完全一致'],
         'repository-root-match': ['Same Git repository or worktree family', '属于同一 Git 仓库或 worktree'],

@@ -73,8 +73,15 @@ export class ImportController {
           contentHash: operation.afterHash, command: assessed.artifact.command, enabled: true, createdAt: existing?.createdAt ?? now, updatedAt: now, runId,
         }
         await this.runtime.apply(record)
-        await this.repository.putMaterialization(record)
+        try {
+          await this.repository.putMaterialization(record)
+        } catch (error) {
+          if (existing) await this.runtime.apply(existing)
+          else await this.runtime.remove(record.id)
+          throw error
+        }
         run.operationResults.push({ operationId: operation.id, materializationId: id, state: 'completed' })
+        await this.repository.putRun(run)
       }
 
       run = { ...run, state: 'verifying' }; await this.repository.putRun(run)
@@ -95,7 +102,7 @@ export class ImportController {
         try {
           const previous = before.get(result.materializationId)
           if (previous) { await this.runtime.apply(previous); await this.repository.putMaterialization(previous) }
-          else { await this.runtime.disableEnvironment(plan.operations.find((item) => item.id === result.operationId)!.targetEnvironmentId); await this.repository.deleteMaterialization(result.materializationId) }
+          else { await this.runtime.remove(result.materializationId); await this.repository.deleteMaterialization(result.materializationId) }
           result.state = 'rolled-back'
         } catch { result.state = 'rollback-failed'; rollbackFailed = true }
       }
@@ -109,15 +116,29 @@ export class ImportController {
 
   async disableEnvironment(request: DisableEnvironmentRequest): Promise<EnvironmentView[]> {
     if (!request?.environmentId) throw new Error('invalid-disable-environment-request')
+    const before = this.repository.listMaterializations()
     const changed = await this.runtime.disableEnvironment(request.environmentId)
-    for (const record of changed) await this.repository.putMaterialization(record)
+    try {
+      for (const record of changed) await this.repository.putMaterialization(record)
+    } catch (error) {
+      await this.runtime.replace(before)
+      for (const record of before.filter((item) => item.environmentId === request.environmentId)) await this.repository.putMaterialization(record)
+      throw error
+    }
     return this.environments()
   }
 
   async setArtifactEnabled(request: SetArtifactEnabledRequest): Promise<EnvironmentView[]> {
     if (!request?.materializationId || typeof request.enabled !== 'boolean') throw new Error('invalid-artifact-control-request')
+    const previous = this.repository.listMaterializations().find((item) => item.id === request.materializationId)
+    if (!previous) throw new Error('materialization-not-found')
     const record = await this.runtime.setArtifactEnabled(request.materializationId, request.enabled)
-    await this.repository.putMaterialization(record)
+    try {
+      await this.repository.putMaterialization(record)
+    } catch (error) {
+      await this.runtime.apply(previous)
+      throw error
+    }
     return this.environments()
   }
 
@@ -132,8 +153,9 @@ export class ImportController {
   async rollback(request: RollbackRunRequest): Promise<ImportRun> {
     const run = this.repository.getRun(request?.runId)
     if (!run) throw new Error('run-not-found')
-    const environments = new Set(this.repository.listMaterializations().filter((item) => item.runId === run.id).map((item) => item.environmentId))
-    for (const environment of environments) await this.disableEnvironment({ environmentId: environment })
+    for (const record of this.repository.listMaterializations().filter((item) => item.runId === run.id && item.enabled)) {
+      await this.setArtifactEnabled({ materializationId: record.id, enabled: false })
+    }
     const next: ImportRun = { ...run, state: 'rolled-back', endedAt: new Date().toISOString() }
     await this.repository.putRun(next)
     return next

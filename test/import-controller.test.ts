@@ -10,6 +10,14 @@ class FakeRuntime {
   failVerify = false
   replace(records: MaterializationRecord[]) { this.records = new Map(records.map((item) => [item.id, item])) }
   apply(record: MaterializationRecord) { this.records.set(record.id, record) }
+  remove(id: string) { this.records.delete(id) }
+  setArtifactEnabled(id: string, enabled: boolean) {
+    const record = this.records.get(id)
+    if (!record) throw new Error('materialization-not-found')
+    const next = { ...record, enabled }
+    this.records.set(id, next)
+    return next
+  }
   disableEnvironment(id: string) { return [...this.records.values()].filter((item) => item.environmentId === id).map((item) => ({ ...item, enabled: false })) }
   async verify(record: MaterializationRecord) { return !this.failVerify && this.records.get(record.id)?.contentHash === record.contentHash }
   dispose() {}
@@ -130,5 +138,31 @@ describe('ImportController', () => {
     await expect(controller.execute({ planId: 'plan', planDigest: 'digest', confirmed: true })).rejects.toThrow('verify-failed')
     expect(repository.listMaterializations()).toHaveLength(0)
     expect(repository.listRuns()[0]?.state).toBe('rolled-back')
+  })
+
+  it('新增 artifact 验证失败只撤销新项，不停用环境既有项', async () => {
+    const { repository, scan, plan } = fixture()
+    const existing: MaterializationRecord = { id: 'existing', artifactKey: 'old', artifactIdentity: { kind: 'instruction', scope: 'user', logicalName: 'old' }, sourceEndpointId: 'claude-code', environmentId: 'imported-claude-code', targetKind: 'system-prompt', content: 'old', contentHash: 'old', enabled: true, createdAt: '', updatedAt: '', runId: 'old-run' }
+    await repository.putMaterialization(existing)
+    await repository.saveSnapshot(scan, { id: 'scan', type: 'scan', state: 'success', startedAt: '', summary: '' })
+    await repository.saveImportPlan(plan)
+    const runtime = new FakeRuntime(); runtime.apply(existing); runtime.failVerify = true
+    const controller = new ImportController(repository, runtime as any, { observe: async () => ({ revision: 'target', observedAt: '', artifacts: [], complete: true, warnings: [] }) })
+    await expect(controller.execute({ planId: 'plan', planDigest: 'digest', confirmed: true })).rejects.toThrow('verify-failed')
+    expect(repository.listMaterializations()).toEqual([existing])
+    expect(runtime.records.get('existing')).toEqual(existing)
+  })
+
+  it('显式 rollback 只停用该 run 创建或更新的记录', async () => {
+    const { repository } = fixture()
+    const current = { id: 'current', artifactKey: 'current', artifactIdentity: { kind: 'instruction' as const, scope: 'user' as const, logicalName: 'current' }, sourceEndpointId: 'claude-code' as const, environmentId: 'imported-claude-code', targetKind: 'system-prompt' as const, content: 'x', contentHash: 'x', enabled: true, createdAt: '', updatedAt: '', runId: 'run' }
+    const other = { ...current, id: 'other', artifactKey: 'other', artifactIdentity: { ...current.artifactIdentity, logicalName: 'other' }, runId: 'other-run' }
+    await repository.putMaterialization(current); await repository.putMaterialization(other)
+    await repository.putRun({ id: 'run', planId: 'p', planDigest: 'd', fence: 1, state: 'completed', startedAt: '', operationResults: [] })
+    const runtime = new FakeRuntime(); runtime.apply(current); runtime.apply(other)
+    const controller = new ImportController(repository, runtime as any, { observe: async () => ({ revision: '', observedAt: '', artifacts: [], complete: true, warnings: [] }) })
+    await controller.rollback({ runId: 'run' })
+    expect(repository.listMaterializations().find((item) => item.id === 'current')?.enabled).toBe(false)
+    expect(repository.listMaterializations().find((item) => item.id === 'other')?.enabled).toBe(true)
   })
 })

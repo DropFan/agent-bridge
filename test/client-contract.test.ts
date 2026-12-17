@@ -17,6 +17,8 @@ describe('Client Remote contract', () => {
     const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
     expect(source).toContain('window.__ModuleLoader__.load')
     expect(source).toMatch(/^\(function\(\) \{/u)
+    expect(source).toContain('require("zod")')
+    expect(source).not.toContain('ZodError')
   })
 
   it('构建生成符合 Loader 严格 codec 契约的 Remote contributions', async () => {
@@ -30,6 +32,13 @@ describe('Client Remote contract', () => {
       '@local/agent-bridge#agentBridge/scan',
       '@local/agent-bridge#agentBridge/generatePlan',
       '@local/agent-bridge#agentBridge/validatePlan',
+      '@local/agent-bridge#agentBridge/executePlan',
+      '@local/agent-bridge#agentBridge/disableEnvironment',
+      '@local/agent-bridge#agentBridge/setArtifactEnabled',
+      '@local/agent-bridge#agentBridge/verifyEnvironment',
+      '@local/agent-bridge#agentBridge/rollbackRun',
+      '@local/agent-bridge#agentBridge/environments',
+      '@local/agent-bridge#agentBridge/runs',
       '@local/agent-bridge#agentBridge/discoverProjects',
       '@local/agent-bridge#agentBridge/projectLinks',
       '@local/agent-bridge#agentBridge/confirmProjectLink',
@@ -56,7 +65,16 @@ describe('Client Remote contract', () => {
           load(definition: { factory(require: (id: string) => unknown): LoadedClientPlugin }) {
             plugin = definition.factory((id) => {
               if (id === 'react') return { createElement() {} }
-              if (id === 'zod') return { z: { object() {} } }
+              if (id === 'zod') return { z: {
+                enum: () => ({ optional() { return this } }),
+                object: () => ({ optional() { return this } }),
+                string: () => ({ optional() { return this } }),
+                number: () => ({ optional() { return this } }),
+                boolean: () => ({ optional() { return this } }),
+                unknown: () => ({ optional() { return this } }),
+                array: () => ({ optional() { return this } }),
+                literal: () => ({ optional() { return this } }),
+              } }
               if (id === '@deepseek-ai/dsh-typert-protocol/remote-info') return { createTypertRemoteInfo: () => ({ package: '@local/agent-bridge' }) }
               throw new Error(`unexpected module: ${id}`)
             })

@@ -16,7 +16,7 @@ export default defineConfig([
     format: 'iife',
     outputOptions: { entryFileNames: '[name].js' },
     platform: 'browser',
-    noExternal: [/^@deepseek-ai\/dsh-typert-protocol/, /^zod$/],
+    noExternal: [/^@deepseek-ai\/dsh-typert-protocol/],
     globalName: 'AgentBridgeClient',
     dts: false,
     outDir: 'lib',

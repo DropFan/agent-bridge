@@ -27,6 +27,7 @@ export async function observeDshTarget(
 ): Promise<DshTargetObservation> {
   const artifacts: TargetArtifactObservation[] = []
   const warnings: string[] = []
+  const livePresets = new Map<string, { broken?: string; active: boolean }>()
   let complete = true
 
   if (skills) {
@@ -49,22 +50,31 @@ export async function observeDshTarget(
 
   if (agentPresets) {
     for (const preset of await agentPresets.compositionInventory()) {
+      const active = preset.rows.some((row) => row.moduleName === '@local/agent-bridge/environment' && row.enabled === true)
+      livePresets.set(preset.id, { ...(preset.broken ? { broken: preset.broken } : {}), active })
       if (!preset.id.startsWith('imported-')) continue
       artifacts.push({
         key: `${preset.id}:environment:user::${encodeURIComponent(preset.id)}`,
         kind: 'environment',
         logicalName: preset.id,
         contentHash: sha256(JSON.stringify({ broken: preset.broken, rows: preset.rows })),
-        ownership: preset.rows.some((row) => row.moduleName === '@local/agent-bridge') ? 'bridge-managed' : 'external',
+        ownership: preset.rows.some((row) => /^@local\/agent-bridge(?:\/|$)/u.test(row.moduleName)) ? 'bridge-managed' : 'external',
       })
       if (preset.broken) warnings.push(`preset-broken:${preset.id}`)
     }
   } else {
+    complete = false
     warnings.push('dsh-agent-presets-service-unavailable')
   }
 
   for (const record of managedRecords) {
     if (!record.enabled) continue
+    const preset = livePresets.get(record.environmentId)
+    if (!preset || preset.broken || !preset.active) {
+      complete = false
+      warnings.push(`managed-target-unavailable:${record.environmentId}:${record.id}`)
+      continue
+    }
     artifacts.push({
       key: `${record.environmentId}:${identityKey(record.artifactIdentity)}`,
       kind: record.artifactIdentity.kind,
@@ -73,7 +83,9 @@ export async function observeDshTarget(
       ownership: 'bridge-managed',
     })
   }
-  const stable = [...artifacts].sort((a, b) => a.key.localeCompare(b.key))
+  const byKey = new Map<string, TargetArtifactObservation>()
+  for (const artifact of artifacts) byKey.set(artifact.key, artifact)
+  const stable = [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key))
   return {
     revision: sha256(JSON.stringify(stable)),
     observedAt: new Date().toISOString(),

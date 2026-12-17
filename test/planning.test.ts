@@ -32,6 +32,12 @@ describe('Phase 1 import planning', () => {
     expect(plan.operations[0]).toMatchObject({ action: 'register', state: 'proposed', targetEnvironmentId: 'imported-claude-code' })
   })
 
+  it('受管 preset ownership 由 environment 子路径识别', async () => {
+    const { observeDshTarget } = await import('../src/planning/target-observer.js')
+    const observation = await observeDshTarget(undefined, { compositionInventory: async () => [{ id: 'imported-claude-code', rows: [{ entryId: null, moduleName: '@local/agent-bridge/environment', enabled: true }] }] }, '')
+    expect(observation.artifacts.find((item) => item.kind === 'environment')?.ownership).toBe('bridge-managed')
+  })
+
   it('首次同名目标碰撞进入冲突而不覆盖', () => {
     const item = artifact()
     const key = `imported-claude-code:instruction:user::CLAUDE.md`

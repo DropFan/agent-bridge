@@ -29,8 +29,29 @@ export class MaterializationRuntime {
   }
 
   async apply(record: MaterializationRecord): Promise<void> {
+    const previous = this.records.get(record.id)
     this.records.set(record.id, record)
-    await this.rebuild(record.environmentId)
+    try {
+      await this.rebuild(record.environmentId)
+    } catch (error) {
+      if (previous) this.records.set(record.id, previous)
+      else this.records.delete(record.id)
+      await this.rebuild(record.environmentId).catch(() => undefined)
+      throw error
+    }
+  }
+
+  async remove(id: string): Promise<void> {
+    const record = this.records.get(id)
+    if (!record) return
+    this.records.delete(id)
+    try {
+      await this.rebuild(record.environmentId)
+    } catch (error) {
+      this.records.set(id, record)
+      await this.rebuild(record.environmentId).catch(() => undefined)
+      throw error
+    }
   }
 
   async setArtifactEnabled(id: string, enabled: boolean): Promise<MaterializationRecord> {
@@ -38,11 +59,18 @@ export class MaterializationRuntime {
     if (!record) throw new Error('materialization-not-found')
     const next = { ...record, enabled, updatedAt: new Date().toISOString() }
     this.records.set(id, next)
-    await this.rebuild(record.environmentId)
+    try {
+      await this.rebuild(record.environmentId)
+    } catch (error) {
+      this.records.set(id, record)
+      await this.rebuild(record.environmentId).catch(() => undefined)
+      throw error
+    }
     return next
   }
 
   async disableEnvironment(environmentId: string): Promise<MaterializationRecord[]> {
+    const previous = new Map(this.records)
     const changed: MaterializationRecord[] = []
     for (const record of this.records.values()) {
       if (record.environmentId !== environmentId || !record.enabled) continue
@@ -50,7 +78,13 @@ export class MaterializationRuntime {
       this.records.set(record.id, next)
       changed.push(next)
     }
-    await this.rebuild(environmentId)
+    try {
+      await this.rebuild(environmentId)
+    } catch (error) {
+      this.records = previous
+      await this.rebuild(environmentId).catch(() => undefined)
+      throw error
+    }
     return changed
   }
 
