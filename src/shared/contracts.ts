@@ -1,5 +1,5 @@
 export type EndpointKind = 'claude-code' | 'codex' | 'dsh'
-export type ArtifactKind = 'instruction' | 'skill' | 'command'
+export type ArtifactKind = 'instruction' | 'skill' | 'command' | 'agent'
 export type ArtifactScope = 'user' | 'project'
 export type CompatibilityLevel = 'native' | 'adapted' | 'archive-only' | 'blocked'
 export type RiskLevel = 'low' | 'medium' | 'high' | 'forbidden'
@@ -39,11 +39,22 @@ export interface PortableArtifact {
     argumentHint?: string | undefined
     promptTemplate: string
   } | undefined
+  agent?: PortableAgentDefinition | undefined
+}
+
+export interface PortableAgentDefinition {
+  name: string
+  description: string
+  prompt: string
+  model?: string | undefined
+  tools?: string[] | undefined
+  disallowedTools?: string[] | undefined
+  unsupportedFields: string[]
 }
 
 export interface CompatibilityAssessment {
   level: CompatibilityLevel
-  targetKind?: 'system-prompt' | 'skill-provider' | 'command-wrapper' | undefined
+  targetKind?: 'system-prompt' | 'skill-provider' | 'command-wrapper' | 'agent-preset' | undefined
   risk: RiskLevel
   summary: string
   losses: string[]

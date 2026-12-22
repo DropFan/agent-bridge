@@ -4,6 +4,7 @@ import { normalizeMarkdown } from '../core/normalize.js'
 import { containsLikelySecret } from '../security/redact.js'
 import { assertSafeRegularFile } from '../security/path-policy.js'
 import { sha256 } from '../shared/hash.js'
+import { parseAgentFile } from './agent-files.js'
 import type {
   ArtifactScope,
   EndpointKind,
@@ -25,6 +26,7 @@ export interface DiscoveryRoot {
   instructionFiles: string[]
   skillDirs: string[]
   commandDirs?: string[]
+  agentDirs?: string[]
   projectKey?: string
 }
 
@@ -45,6 +47,11 @@ export async function discoverRoots(roots: DiscoveryRoot[], signal?: AbortSignal
       artifacts.push(...result.artifacts)
       warnings.push(...result.warnings)
     }
+    for (const agentDir of root.agentDirs ?? []) {
+      const result = await readAgents(root, path.join(root.root, agentDir), signal)
+      artifacts.push(...result.artifacts)
+      warnings.push(...result.warnings)
+    }
     for (const skillDir of root.skillDirs) {
       const result = await readSkills(root, path.join(root.root, skillDir), signal)
       artifacts.push(...result.artifacts)
@@ -52,6 +59,68 @@ export async function discoverRoots(roots: DiscoveryRoot[], signal?: AbortSignal
     }
   }
 
+  return { artifacts, warnings }
+}
+
+async function readAgents(root: DiscoveryRoot, agentRoot: string, signal?: AbortSignal): Promise<DiscoveryResult> {
+  const artifacts: PortableArtifact[] = []
+  const warnings: ScanWarning[] = []
+  let entries
+  try {
+    const resolvedRoot = await assertContainedDirectory(root.root, agentRoot)
+    entries = await readdir(resolvedRoot, { withFileTypes: true })
+    agentRoot = resolvedRoot
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return { artifacts, warnings }
+    return { artifacts, warnings: [warning(root.endpointId, agentRoot, 'agent-root-unreadable', 'Agents 根目录不可读。')] }
+  }
+
+  const extension = root.endpointId === 'claude-code' ? '.md' : '.toml'
+  for (const entry of entries) {
+    signal?.throwIfAborted()
+    if (entry.isSymbolicLink()) {
+      warnings.push(warning(root.endpointId, path.join(agentRoot, entry.name), 'symlink-skipped', 'Agent symlink 默认跳过。'))
+      continue
+    }
+    if (!entry.isFile() || !entry.name.endsWith(extension)) continue
+    const agentFile = path.join(agentRoot, entry.name)
+    try {
+      const safe = await assertSafeRegularFile(agentRoot, agentFile, MAX_INSTRUCTION_BYTES)
+      if (safe.executable) {
+        warnings.push(warning(root.endpointId, agentFile, 'executable-agent-blocked', '可执行 Agent 文件已阻塞。'))
+        continue
+      }
+      const raw = await readFile(safe.realPath, 'utf8')
+      if (containsLikelySecret(raw)) {
+        warnings.push(warning(root.endpointId, agentFile, 'sensitive-content', 'Agent 定义疑似包含秘密，已跳过。'))
+        continue
+      }
+      const normalized = normalizeMarkdown(raw)
+      const agent = parseAgentFile(root.endpointId, normalized.content, path.basename(entry.name, extension))
+      if (!agent) {
+        warnings.push(warning(root.endpointId, agentFile, 'unsupported-agent-format', 'Agent 定义缺少必填字段或格式不受支持，已跳过。'))
+        continue
+      }
+      artifacts.push({
+        identity: {
+          kind: 'agent',
+          scope: root.scope,
+          logicalName: agent.name.toLowerCase(),
+          ...(root.projectKey ? { projectKey: root.projectKey } : {}),
+        },
+        source: { endpointId: root.endpointId, nativeRef: agentFile, observedRevision: normalized.contentHash },
+        title: agent.name,
+        description: agent.description,
+        normalizedContent: agent.prompt,
+        contentHash: normalized.contentHash,
+        sensitivity: 'public',
+        resources: [],
+        agent,
+      })
+    } catch (error) {
+      warnings.push(warning(root.endpointId, agentFile, error instanceof Error ? error.message : 'agent-read-failed', 'Agent 定义无法安全读取，已跳过。'))
+    }
+  }
   return { artifacts, warnings }
 }
 

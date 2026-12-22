@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { MaterializationRuntime } from '../src/materialization/runtime.js'
 import type { MaterializationRecord } from '../src/materialization/contracts.js'
 import { apply } from '../src/host/environment.js'
+import { agentPresetDefinition, agentPresetId } from '../src/materialization/agent-preset.js'
 
 const record: MaterializationRecord = {
   id: 'm', artifactKey: 'k', artifactIdentity: { kind: 'instruction', scope: 'user', logicalName: 'x' },
@@ -79,5 +80,88 @@ describe('MaterializationRuntime', () => {
     const command: MaterializationRecord = { ...record, artifactIdentity: { kind: 'command', scope: 'user', logicalName: 'review' }, targetKind: 'command-wrapper', command: { name: 'other', promptTemplate: 'Review' } }
     await runtime.apply(command)
     expect(await runtime.verify(command)).toBe(false)
+  })
+
+  it('registers, verifies, disables, and restores agent presets', async () => {
+    const agent: MaterializationRecord = {
+      ...record, id: 'a', artifactKey: 'claude-code:agent:user::reviewer', artifactIdentity: { kind: 'agent', scope: 'user', logicalName: 'reviewer' },
+      targetKind: 'agent-preset', agent: {
+        name: 'reviewer', description: 'Reviews code', prompt: 'Review carefully.', model: 'inherit', tools: ['Read', 'Grep', 'Glob'],
+        disallowedTools: [], unsupportedFields: [],
+      },
+    }
+    const presets = new Map<string, { id: string; name?: string; description?: string; order?: number; plugins: Array<{ id: string; name: string; config: unknown }> }>()
+    const services = { agentPresets: {
+      async register(definition: { id: string; name?: string; description?: string; order?: number; plugins: Array<{ id: string; name: string; config: unknown }> }) {
+        presets.set(definition.id, definition)
+        return async () => { presets.delete(definition.id) }
+      },
+      async compositionInventory() {
+        return [...presets.values()].map((definition) => ({
+          id: definition.id,
+          rows: definition.plugins.map((plugin) => ({ moduleName: plugin.name, enabled: true as const })),
+        }))
+      },
+    } }
+    const runtime = new MaterializationRuntime({ get: (name: string) => (services as any)[name] } as any)
+    await runtime.apply(agent)
+    const id = agentPresetId('claude-code', 'reviewer', agent.artifactKey)
+    const definition = agentPresetDefinition(agent)
+    expect(presets.get(id)).toEqual(definition)
+    expect(definition.plugins.map((plugin) => plugin.name)).toEqual([
+      '@local/agent-bridge/agent',
+      '@deepseek-ai/dsh-tool-fs',
+      '@deepseek-ai/dsh-tool-fs-search',
+    ])
+    expect(await runtime.verify(agent)).toBe(true)
+    expect(await runtime.verifyEnvironment('imported-claude-code')).toEqual({ valid: true })
+
+    await runtime.setArtifactEnabled('a', false)
+    expect(presets.has(id)).toBe(false)
+    expect(await runtime.verify({ ...agent, enabled: false })).toBe(true)
+
+    await runtime.dispose()
+    const restored = new MaterializationRuntime({ get: (name: string) => (services as any)[name] } as any)
+    await restored.replace([agent])
+    expect(presets.has(id)).toBe(true)
+    expect(await restored.verify(agent)).toBe(true)
+    await restored.dispose()
+    expect(presets.size).toBe(0)
+  })
+
+  it('rejects duplicate agent names and reports a missing agent preset', async () => {
+    const base = {
+      ...record, targetKind: 'agent-preset' as const, agent: {
+        name: 'reviewer', description: 'Reviews code', prompt: 'Review.', disallowedTools: [], unsupportedFields: [],
+      },
+    }
+    const first: MaterializationRecord = { ...base, id: 'a', artifactKey: 'k1', agent: { ...base.agent, name: 'reviewer' }, artifactIdentity: { kind: 'agent', scope: 'user', logicalName: 'reviewer' } }
+    const second: MaterializationRecord = { ...base, id: 'b', artifactKey: 'k2', agent: { ...base.agent, name: 'REVIEWER' }, artifactIdentity: { kind: 'agent', scope: 'project', projectKey: '/repo', logicalName: 'reviewer' } }
+    const services = { agentPresets: {
+      async register() { return async () => undefined },
+      async compositionInventory() {
+        return [{ id: 'imported-claude-code', rows: [
+          { moduleName: '@local/agent-bridge/environment', enabled: true },
+          { moduleName: '@local/agent-bridge/agent', enabled: true },
+          { moduleName: '@deepseek-ai/dsh-tool-fs', enabled: true },
+          { moduleName: '@deepseek-ai/dsh-tool-fs-search', enabled: true },
+        ] }]
+      },
+    } }
+    const runtime = new MaterializationRuntime({ get: (name: string) => (services as any)[name] } as any)
+    await runtime.apply(first)
+    await expect(runtime.apply(second)).rejects.toThrow('duplicate-agent-name:reviewer')
+    expect(runtime.list()).toHaveLength(1)
+    await expect(runtime.verifyEnvironment('imported-claude-code')).resolves.toEqual({
+      valid: false, diagnostic: 'agent-preset-missing:reviewer',
+    })
+    const pluginServices = {
+      systemPrompt: { section: () => () => undefined },
+      skills: { register: () => () => undefined },
+      commands: { register: () => () => undefined },
+    }
+    expect(() => apply({ get: (name: string) => (pluginServices as any)[name] } as any, {
+      environmentId: 'imported-claude-code', records: [first, second],
+    })).toThrow('duplicate-agent-name:reviewer')
   })
 })

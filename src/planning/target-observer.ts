@@ -1,5 +1,6 @@
 import { sha256 } from '../shared/hash.js'
 import { identityKey } from '../core/identity.js'
+import { agentPresetId } from '../materialization/agent-preset.js'
 import type { MaterializationRecord } from '../materialization/contracts.js'
 import type { DshTargetObservation, TargetArtifactObservation } from './contracts.js'
 
@@ -28,7 +29,7 @@ export async function observeDshTarget(
 ): Promise<DshTargetObservation> {
   const artifacts: TargetArtifactObservation[] = []
   const warnings: string[] = []
-  const livePresets = new Map<string, { broken?: string; active: boolean }>()
+  const livePresets = new Map<string, { broken?: string; active: boolean; rows: Array<{ moduleName: string; enabled: boolean | 'conditional' }> }>()
   let complete = true
 
   if (skills) {
@@ -52,14 +53,24 @@ export async function observeDshTarget(
   if (agentPresets) {
     for (const preset of await agentPresets.compositionInventory()) {
       const active = preset.rows.some((row) => row.moduleName === '@local/agent-bridge/environment' && row.enabled === true)
-      livePresets.set(preset.id, { ...(preset.broken ? { broken: preset.broken } : {}), active })
+      const managedByBridge = preset.rows.some((row) => /^@local\/agent-bridge(?:\/|$)/u.test(row.moduleName))
+      livePresets.set(preset.id, { ...(preset.broken ? { broken: preset.broken } : {}), active, rows: preset.rows })
+      if (!managedByBridge) {
+        artifacts.push({
+          key: `preset:${preset.id}`,
+          kind: 'agent',
+          logicalName: preset.id,
+          contentHash: sha256(JSON.stringify({ broken: preset.broken, rows: preset.rows })),
+          ownership: 'external',
+        })
+      }
       if (!preset.id.startsWith('imported-')) continue
       artifacts.push({
         key: `${preset.id}:environment:user::${encodeURIComponent(preset.id)}`,
         kind: 'environment',
         logicalName: preset.id,
         contentHash: sha256(JSON.stringify({ broken: preset.broken, rows: preset.rows })),
-        ownership: preset.rows.some((row) => /^@local\/agent-bridge(?:\/|$)/u.test(row.moduleName)) ? 'bridge-managed' : 'external',
+        ownership: managedByBridge ? 'bridge-managed' : 'external',
       })
       if (preset.broken) warnings.push(`preset-broken:${preset.id}`)
     }
@@ -124,6 +135,15 @@ export async function observeDshTarget(
       complete = false
       warnings.push(`managed-target-unavailable:${record.environmentId}:${record.id}`)
       continue
+    }
+    if (record.targetKind === 'agent-preset') {
+      const expectedId = agentPresetId(record.sourceEndpointId, record.artifactIdentity.logicalName, record.artifactKey)
+      const agentPreset = livePresets.get(expectedId)
+      if (!agentPreset || agentPreset.broken || !agentPreset.rows.some((row) => row.moduleName === '@local/agent-bridge/agent' && row.enabled === true)) {
+        complete = false
+        warnings.push(`managed-agent-preset-unavailable:${record.environmentId}:${record.id}`)
+        continue
+      }
     }
     if (shadowedRecordIds.has(record.id)) continue
     artifacts.push({

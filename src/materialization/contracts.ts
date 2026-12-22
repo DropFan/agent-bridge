@@ -1,4 +1,4 @@
-import type { ArtifactIdentity, EndpointKind } from '../shared/contracts.js'
+import type { ArtifactIdentity, EndpointKind, PortableAgentDefinition } from '../shared/contracts.js'
 
 export type ImportRunState =
   | 'validating'
@@ -16,10 +16,11 @@ export interface MaterializationRecord {
   artifactIdentity: ArtifactIdentity
   sourceEndpointId: EndpointKind
   environmentId: string
-  targetKind: 'system-prompt' | 'skill-provider' | 'command-wrapper'
+  targetKind: 'system-prompt' | 'skill-provider' | 'command-wrapper' | 'agent-preset'
   content: string
   contentHash: string
   command?: { name: string; argumentHint?: string | undefined; promptTemplate: string } | undefined
+  agent?: PortableAgentDefinition | undefined
   enabled: boolean
   createdAt: string
   updatedAt: string
@@ -82,8 +83,8 @@ export interface RollbackRunRequest {
 export interface EnvironmentArtifactView {
   id: string
   logicalName: string
-  kind: 'instruction' | 'skill' | 'command'
-  targetKind: 'system-prompt' | 'skill-provider' | 'command-wrapper'
+  kind: 'instruction' | 'skill' | 'command' | 'agent'
+  targetKind: 'system-prompt' | 'skill-provider' | 'command-wrapper' | 'agent-preset'
   sourceEndpointId: EndpointKind
   contentHash: string
   enabled: boolean
@@ -99,6 +100,7 @@ export interface EnvironmentView {
   instructionCount: number
   skillCount: number
   commandCount: number
+  agentCount: number
   revision: string
   verifyState: 'verified' | 'degraded' | 'disabled'
   verifyDiagnostic?: string | undefined

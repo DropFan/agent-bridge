@@ -1,6 +1,22 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { MaterializationRecord } from './contracts.js'
-import { duplicateSkillName } from './validation.js'
+import { agentPresetDefinition } from './agent-preset.js'
+import { duplicateAgentName, duplicateSkillName } from './validation.js'
+
+interface SkillSummary {
+  name: string
+  provider: string
+  source: string
+}
+
+interface SkillsService {
+  snapshot(options?: { cwd?: string; scope?: object }): Promise<{ skills: SkillSummary[]; complete: boolean }>
+}
+
+interface ScopeLease {
+  key: object
+  [Symbol.asyncDispose]?: () => Promise<void>
+}
 
 interface AgentPresetsService {
   register(definition: {
@@ -18,24 +34,9 @@ interface AgentPresetsService {
   acquireScope?(id?: string): Promise<ScopeLease>
 }
 
-interface SkillSummary {
-  name: string
-  provider: string
-  source: string
-}
-
-interface SkillsService {
-  snapshot(options?: { cwd?: string; signal?: AbortSignal; scope?: object }): Promise<{ skills: SkillSummary[]; complete: boolean }>
-}
-
-interface ScopeLease {
-  key: object
-  [Symbol.asyncDispose]?: () => Promise<void>
-}
-
 export class MaterializationRuntime {
   private records = new Map<string, MaterializationRecord>()
-  private environments = new Map<string, () => Promise<void>>()
+  private environments = new Map<string, Array<() => Promise<void>>>()
 
   constructor(private readonly ctx: Context) {}
 
@@ -108,7 +109,8 @@ export class MaterializationRuntime {
   async verifyEnvironment(environmentId: string, cwd?: string): Promise<{ valid: boolean; diagnostic?: string }> {
     const records = [...this.records.values()].filter((record) => record.environmentId === environmentId)
     const enabled = records.filter((record) => record.enabled)
-    const preset = (await this.agentPresets().compositionInventory()).find((item) => item.id === environmentId)
+    const inventory = await this.agentPresets().compositionInventory()
+    const preset = inventory.find((item) => item.id === environmentId)
     if (!enabled.length) return preset === undefined ? { valid: true } : { valid: false, diagnostic: 'disabled-environment-still-mounted' }
     if (!preset) return { valid: false, diagnostic: 'preset-missing' }
     if (preset.broken) return { valid: false, diagnostic: `preset-broken:${preset.broken}` }
@@ -119,23 +121,42 @@ export class MaterializationRuntime {
     }
     const duplicate = duplicateSkillName(enabled)
     if (duplicate) return { valid: false, diagnostic: `duplicate-skill-name:${duplicate}` }
+    const duplicateAgent = duplicateAgentName(enabled)
+    if (duplicateAgent) return { valid: false, diagnostic: `duplicate-agent-name:${duplicateAgent}` }
     const skillDiagnostic = await this.inspectSkills(environmentId, enabled, cwd)
     if (skillDiagnostic) return { valid: false, diagnostic: skillDiagnostic }
+    for (const record of enabled.filter((item) => item.targetKind === 'agent-preset')) {
+      const agentDiagnostic = inspectAgentPreset(record, inventory)
+      if (agentDiagnostic) return { valid: false, diagnostic: agentDiagnostic }
+    }
     return { valid: true }
   }
 
   async verify(record: MaterializationRecord, cwd?: string): Promise<boolean> {
     const stored = this.records.get(record.id)
     if (stored?.contentHash !== record.contentHash || stored.enabled !== record.enabled) return false
-    const preset = (await this.agentPresets().compositionInventory()).find((item) => item.id === record.environmentId)
+    const inventory = await this.agentPresets().compositionInventory()
+    if (record.targetKind === 'agent-preset' && !record.enabled) {
+      let definition: ReturnType<typeof agentPresetDefinition>
+      try {
+        definition = agentPresetDefinition(record)
+      } catch {
+        return false
+      }
+      return inventory.find((item) => item.id === definition.id) === undefined
+    }
+    const preset = inventory.find((item) => item.id === record.environmentId)
     if (!record.enabled) return preset === undefined
     if (record.targetKind === 'command-wrapper' && (!record.command || record.command.name !== record.artifactIdentity.logicalName)) return false
     if (preset === undefined || preset.broken !== undefined
       || !preset.rows.some((row) => row.moduleName === '@local/agent-bridge/environment' && row.enabled === true)) return false
     const enabled = [...this.records.values()].filter((item) => item.environmentId === record.environmentId && item.enabled)
-    if (duplicateSkillName(enabled)) return false
+    if (duplicateSkillName(enabled) || duplicateAgentName(enabled)) return false
     if (record.targetKind === 'skill-provider') {
       return (await this.inspectSkills(record.environmentId, [record], cwd)) === undefined
+    }
+    if (record.targetKind === 'agent-preset') {
+      return inspectAgentPreset(record, inventory) === undefined
     }
     return true
   }
@@ -143,7 +164,7 @@ export class MaterializationRuntime {
   list(): MaterializationRecord[] { return [...this.records.values()] }
 
   async dispose(): Promise<void> {
-    for (const dispose of [...this.environments.values()].reverse()) await dispose()
+    for (const disposers of [...this.environments.values()].reverse()) await disposeAll(disposers)
     this.environments.clear()
   }
 
@@ -151,22 +172,34 @@ export class MaterializationRuntime {
     const records = [...this.records.values()].filter((record) => record.environmentId === environmentId && record.enabled)
     const duplicate = duplicateSkillName(records)
     if (duplicate) throw new Error(`duplicate-skill-name:${duplicate}`)
+    const duplicateAgent = duplicateAgentName(records)
+    if (duplicateAgent) throw new Error(`duplicate-agent-name:${duplicateAgent}`)
     const previous = this.environments.get(environmentId)
-    if (previous) await previous()
+    if (previous) await disposeAll(previous)
     this.environments.delete(environmentId)
     if (!records.length) return
-    const dispose = await this.agentPresets().register({
-      id: environmentId,
-      name: environmentName(environmentId),
-      description: 'Managed by Agent Bridge. Disable from Agent Bridge settings to remove its runtime contributions.',
-      order: 100,
-      plugins: [{
-        id: 'agent-bridge-environment',
-        name: '@local/agent-bridge/environment',
-        config: { environmentId, records },
-      }],
-    })
-    this.environments.set(environmentId, dispose)
+    const disposers: Array<() => Promise<void>> = []
+    try {
+      const contributions = records.filter((record) => record.targetKind !== 'agent-preset')
+      disposers.push(await this.agentPresets().register({
+        id: environmentId,
+        name: environmentName(environmentId),
+        description: 'Managed by Agent Bridge. Disable from Agent Bridge settings to remove its runtime contributions.',
+        order: 100,
+        plugins: [{
+          id: 'agent-bridge-environment',
+          name: '@local/agent-bridge/environment',
+          config: { environmentId, records: contributions },
+        }],
+      }))
+      for (const record of records.filter((item) => item.targetKind === 'agent-preset')) {
+        disposers.push(await this.agentPresets().register(agentPresetDefinition(record)))
+      }
+      this.environments.set(environmentId, disposers)
+    } catch (error) {
+      await disposeAll(disposers).catch(() => undefined)
+      throw error
+    }
   }
 
   private environmentIds(): string[] {
@@ -217,4 +250,30 @@ function environmentName(id: string): string {
   if (id === 'imported-claude-code') return 'Imported from Claude Code'
   if (id === 'imported-codex') return 'Imported from Codex'
   return id
+}
+
+async function disposeAll(disposers: ReadonlyArray<() => Promise<void>>): Promise<void> {
+  for (const dispose of [...disposers].reverse()) await dispose()
+}
+
+function inspectAgentPreset(
+  record: MaterializationRecord,
+  inventory: Awaited<ReturnType<AgentPresetsService['compositionInventory']>>,
+): string | undefined {
+  const name = record.artifactIdentity.logicalName
+  let definition: ReturnType<typeof agentPresetDefinition>
+  try {
+    definition = agentPresetDefinition(record)
+  } catch {
+    return `agent-metadata-missing:${name}`
+  }
+  const preset = inventory.find((item) => item.id === definition.id)
+  if (!preset) return `agent-preset-missing:${name}`
+  if (preset.broken) return `agent-preset-broken:${name}`
+  for (const plugin of definition.plugins) {
+    if (!preset.rows.some((row) => row.moduleName === plugin.name && row.enabled === true)) {
+      return `agent-preset-plugin-missing:${name}:${plugin.name}`
+    }
+  }
+  return undefined
 }

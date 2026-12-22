@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { assessForDsh } from '../core/compatibility.js'
 import { identityKey } from '../core/identity.js'
+import { agentPresetId } from '../materialization/agent-preset.js'
 import { sha256 } from '../shared/hash.js'
 import type { AssessedArtifact, EndpointKind, ScanSnapshot } from '../shared/contracts.js'
 import type {
@@ -46,16 +47,20 @@ function blockDuplicateScopedNames(operations: ImportPlanOperation[]): ImportPla
   const counts = new Map<string, number>()
   for (const operation of operations) {
     const kind = operation.artifactIdentity.kind
-    if (kind !== 'command' && kind !== 'skill') continue
+    if (kind !== 'command' && kind !== 'skill' && kind !== 'agent') continue
     const key = `${operation.targetEnvironmentId}:${kind}:${operation.artifactIdentity.logicalName}`
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return operations.map((operation) => {
     const kind = operation.artifactIdentity.kind
-    if (kind !== 'command' && kind !== 'skill') return operation
+    if (kind !== 'command' && kind !== 'skill' && kind !== 'agent') return operation
     const key = `${operation.targetEnvironmentId}:${kind}:${operation.artifactIdentity.logicalName}`
     if ((counts.get(key) ?? 0) < 2) return operation
-    const reason = kind === 'command' ? 'duplicate-command-name' : 'duplicate-skill-name'
+    const reason = kind === 'command'
+      ? 'duplicate-command-name'
+      : kind === 'skill'
+        ? 'duplicate-skill-name'
+        : 'duplicate-agent-name'
     return { ...operation, state: 'conflict', action: 'skip', approvalRequired: false, reasons: [...new Set([...operation.reasons, reason])] }
   })
 }
@@ -73,7 +78,13 @@ function compareArtifact(
   const artifactKey = planArtifactKey(artifact.source.endpointId, artifact.identity)
   const targetEnvironmentId = `imported-${artifact.source.endpointId}`
   const targetKey = `${targetEnvironmentId}:${identityKey(artifact.identity)}`
-  const currentTarget = target.artifacts.find((candidate) => candidate.key === targetKey)
+  const presetId = artifact.identity.kind === 'agent'
+    ? agentPresetId(artifact.source.endpointId, artifact.identity.logicalName, artifactKey)
+    : undefined
+  const externalPreset = presetId
+    ? target.artifacts.find((candidate) => candidate.key === `preset:${presetId}` && candidate.ownership === 'external')
+    : undefined
+  const currentTarget = target.artifacts.find((candidate) => candidate.key === targetKey) ?? externalPreset
   const targetEnvironment = target.artifacts.find((candidate) => candidate.kind === 'environment' && candidate.logicalName === targetEnvironmentId)
   const baseline = baselines.get(artifactKey)
   const compatibility = assessForDsh(artifact)
@@ -87,6 +98,10 @@ function compareArtifact(
     state = 'blocked'
     action = 'skip'
     reasons.push('target-environment-owned-externally')
+  } else if (externalPreset) {
+    state = 'blocked'
+    action = 'skip'
+    reasons.push('target-preset-owned-externally')
   } else if (compatibility.level === 'blocked' || compatibility.risk === 'forbidden') {
     state = 'blocked'
     action = 'skip'
@@ -99,6 +114,10 @@ function compareArtifact(
     state = 'blocked'
     action = 'skip'
     reasons.push('scripted-skill-outside-phase-one')
+  } else if (artifact.identity.kind === 'agent' && !artifact.agent) {
+    state = 'blocked'
+    action = 'skip'
+    reasons.push('unsafe-or-unsupported-agent')
   } else if (!baseline && currentTarget) {
     state = 'conflict'
     action = 'skip'

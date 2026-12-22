@@ -4,6 +4,7 @@ import { validateImportPlan } from '../src/planning/validate.js'
 import type { AssessedArtifact, PortableArtifact, ScanSnapshot } from '../src/shared/contracts.js'
 import type { ArtifactBaseline, DshTargetObservation } from '../src/planning/contracts.js'
 import type { MaterializationRecord } from '../src/materialization/contracts.js'
+import { agentPresetId } from '../src/materialization/agent-preset.js'
 
 function artifact(overrides: Partial<PortableArtifact> = {}): PortableArtifact {
   return {
@@ -18,7 +19,7 @@ function snapshot(entries: PortableArtifact[]): ScanSnapshot {
   return {
     id: 'scan-1', revision: 3, startedAt: '2026-01-01T00:00:00Z', completedAt: '2026-01-01T00:00:01Z', state: 'success',
     endpoints: [], warnings: [], artifacts: entries.map((item) => ({ artifact: item, compatibility: {
-      level: 'native', targetKind: item.identity.kind === 'skill' ? 'skill-provider' : 'system-prompt', risk: 'medium', summary: '', losses: [], blockers: [],
+      level: 'native', targetKind: item.identity.kind === 'skill' ? 'skill-provider' : item.identity.kind === 'agent' ? 'agent-preset' : item.identity.kind === 'command' ? 'command-wrapper' : 'system-prompt', risk: 'medium', summary: '', losses: [], blockers: [],
     } })) as AssessedArtifact[],
   }
 }
@@ -100,6 +101,43 @@ describe('Phase 1 import planning', () => {
     expect(observation.artifacts.find((item) => item.key === 'imported-claude-code:skill:user::deploy')?.ownership).toBe('external')
     expect(observation.artifacts.filter((item) => item.key === 'imported-claude-code:skill:user::deploy')).toHaveLength(1)
     expect(observation.warnings.some((warning) => warning.startsWith('managed-skill-not-effective:imported-claude-code:m:'))).toBe(true)
+  })
+
+  it('同一环境中的同名 Agents 在计划阶段冲突', () => {
+    const definition = { name: 'reviewer', description: 'Reviews', prompt: 'A', disallowedTools: [], unsupportedFields: [] }
+    const first = artifact({ identity: { kind: 'agent', scope: 'user', logicalName: 'reviewer' }, normalizedContent: 'A', contentHash: 'a', agent: definition })
+    const second = artifact({ identity: { kind: 'agent', scope: 'project', logicalName: 'reviewer', projectKey: '/repo' }, normalizedContent: 'B', contentHash: 'b', agent: { ...definition, prompt: 'B' } })
+    const plan = generateImportPlan(snapshot([first, second]), target(), new Map(), { scanRevision: 3 })
+    expect(plan.operations).toHaveLength(2)
+    expect(plan.operations.every((item) => item.state === 'conflict' && item.reasons.includes('duplicate-agent-name'))).toBe(true)
+  })
+
+  it('目标 Agent preset ID 被外部占用时阻塞', async () => {
+    const item = artifact({
+      identity: { kind: 'agent', scope: 'user', logicalName: 'reviewer' }, normalizedContent: 'A', contentHash: 'a',
+      agent: { name: 'reviewer', description: 'Reviews', prompt: 'A', disallowedTools: [], unsupportedFields: [] },
+    })
+    const id = agentPresetId('claude-code', 'reviewer', planArtifactKey('claude-code', item.identity))
+    const plan = generateImportPlan(snapshot([item]), target([
+      { key: `preset:${id}`, kind: 'agent', logicalName: id, ownership: 'external' },
+    ]), new Map(), { scanRevision: 3 })
+    expect(plan.operations[0]).toMatchObject({ action: 'skip', state: 'blocked' })
+    expect(plan.operations[0]?.reasons).toContain('target-preset-owned-externally')
+  })
+
+  it('目标观测把 Agent Bridge 之外的 preset 记为外部目标', async () => {
+    const { observeDshTarget } = await import('../src/planning/target-observer.js')
+    const row = { entryId: null, moduleName: '@deepseek-ai/dsh-persona', enabled: true }
+    const observation = await observeDshTarget(undefined, {
+      compositionInventory: async () => [
+        { id: 'standard', rows: [row] },
+        { id: 'imported-claude-code', rows: [{ ...row, moduleName: '@local/agent-bridge/environment' }] },
+      ],
+    }, '')
+    expect(observation.artifacts.find((item) => item.key === 'preset:standard')).toMatchObject({
+      kind: 'agent', logicalName: 'standard', ownership: 'external',
+    })
+    expect(observation.artifacts.some((item) => item.key === 'imported-claude-code:environment:user::imported-claude-code')).toBe(true)
   })
 
   it('带脚本 Skill 在 Phase 1 被阻塞', () => {

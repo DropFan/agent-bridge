@@ -85,6 +85,20 @@ describe('ImportController', () => {
     expect(controller.environments()[0]).toMatchObject({ commandCount: 1 })
   })
 
+  it('Agent materialization 保留安全的 Agent 定义元数据并计入环境', async () => {
+    const { repository, scan, plan } = fixture()
+    const agent = { name: 'reviewer', description: 'Reviews code', prompt: 'Review carefully.', model: 'inherit', tools: ['Read'], disallowedTools: [], unsupportedFields: [] }
+    scan.artifacts = [{ artifact: { identity: { kind: 'agent', scope: 'user', logicalName: 'reviewer' }, source: { endpointId: 'claude-code', nativeRef: '/safe/reviewer.md', observedRevision: 'x' }, title: 'reviewer', description: 'Reviews code', normalizedContent: 'Review carefully.', contentHash: 'hash', sensitivity: 'public', resources: [], agent }, compatibility: { level: 'adapted', targetKind: 'agent-preset', risk: 'medium', summary: '', losses: [], blockers: [] } }]
+    plan.operations = [{ ...plan.operations[0]!, artifactKey: 'claude-code:agent:user::reviewer', artifactIdentity: { kind: 'agent', scope: 'user', logicalName: 'reviewer' }, targetKind: 'agent-preset', compatibility: { level: 'adapted', targetKind: 'agent-preset', risk: 'medium', summary: '', losses: [], blockers: [] } }]
+    await repository.saveSnapshot(scan, { id: 'scan', type: 'scan', state: 'success', startedAt: '', summary: '' })
+    await repository.saveImportPlan(plan)
+    const runtime = new FakeRuntime()
+    const controller = new ImportController(repository, runtime as any, { observe: async () => ({ revision: 'target', observedAt: '', artifacts: [], complete: true, warnings: [] }) })
+    await controller.execute({ planId: 'plan', planDigest: 'digest', confirmed: true })
+    expect(repository.listMaterializations()[0]?.agent).toEqual(agent)
+    expect(controller.environments()[0]).toMatchObject({ agentCount: 1 })
+  })
+
   it('并发执行仅一个获得 lease', async () => {
     const { repository, scan, plan } = fixture()
     await repository.saveSnapshot(scan, { id: 'scan', type: 'scan', state: 'success', startedAt: '', summary: '' })

@@ -5,7 +5,7 @@ export function createRemoteContribution(z: typeof ZodRuntime) {
 const endpointSchema = z.enum(['claude-code', 'codex', 'dsh'])
 const operationSchema = z.object({
   id: z.string(), artifactKey: z.string(), artifactIdentity: z.unknown(), sourceEndpointId: endpointSchema,
-  targetEnvironmentId: z.string(), targetKind: z.enum(['system-prompt', 'skill-provider', 'command-wrapper']).optional(),
+  targetEnvironmentId: z.string(), targetKind: z.enum(['system-prompt', 'skill-provider', 'command-wrapper', 'agent-preset']).optional(),
   action: z.enum(['register', 'update', 'skip']), state: z.enum(['proposed', 'unchanged', 'conflict', 'blocked', 'skipped']),
   expectedSourceHash: z.string(), expectedTargetRevision: z.string(), beforeHash: z.string().optional(), afterHash: z.string(),
   risk: z.enum(['low', 'medium', 'high', 'forbidden']), compatibility: z.unknown(), approvalRequired: z.boolean(), reasons: z.array(z.string()),

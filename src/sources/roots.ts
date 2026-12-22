@@ -9,6 +9,7 @@ export function claudeRoots(homeDir: string, projectDir?: string): DiscoveryRoot
     instructionFiles: ['CLAUDE.md'],
     skillDirs: ['skills'],
     commandDirs: ['commands'],
+    agentDirs: ['agents'],
   }]
   if (projectDir) roots.push({
     endpointId: 'claude-code',
@@ -17,6 +18,7 @@ export function claudeRoots(homeDir: string, projectDir?: string): DiscoveryRoot
     instructionFiles: ['CLAUDE.md'],
     skillDirs: ['.claude/skills'],
     commandDirs: ['.claude/commands'],
+    agentDirs: ['.claude/agents'],
     projectKey: projectDir,
   })
   return roots
@@ -31,6 +33,7 @@ export function codexRoots(homeDir: string, projectDir?: string): DiscoveryRoot[
       instructionFiles: ['AGENTS.md'],
       skillDirs: ['skills'],
       commandDirs: ['prompts'],
+      agentDirs: ['agents'],
     },
     {
       endpointId: 'codex',
@@ -47,6 +50,7 @@ export function codexRoots(homeDir: string, projectDir?: string): DiscoveryRoot[
     instructionFiles: ['AGENTS.md'],
     skillDirs: ['.agents/skills'],
     commandDirs: ['.codex/prompts'],
+    agentDirs: ['.codex/agents'],
     projectKey: projectDir,
   })
   return roots

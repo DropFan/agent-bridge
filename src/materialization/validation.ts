@@ -11,3 +11,10 @@ export function duplicateSkillName(records: readonly MaterializationRecord[]): s
   return undefined
 }
 
+export function duplicateAgentName(records: readonly MaterializationRecord[]): string | undefined {
+  const names = records
+    .filter((record) => record.enabled && record.targetKind === 'agent-preset')
+    .map((record) => record.artifactIdentity.logicalName.toLowerCase())
+    .sort()
+  return names.find((name, index) => index > 0 && name === names[index - 1])
+}

@@ -1,4 +1,5 @@
 import type { CompatibilityAssessment, PortableArtifact } from '../shared/contracts.js'
+import { resolveAgentToolPolicy } from './agent-policy.js'
 
 export function assessForDsh(artifact: PortableArtifact): CompatibilityAssessment {
   if (artifact.sensitivity === 'sensitive') {
@@ -31,6 +32,40 @@ export function assessForDsh(artifact: PortableArtifact): CompatibilityAssessmen
       losses: [],
       blockers: [],
       verifyMethod: 'inspect-effective-prompt-assembly',
+    }
+  }
+
+  if (artifact.identity.kind === 'agent') {
+    const agent = artifact.agent
+    if (!agent) {
+      return {
+        level: 'blocked', risk: 'high', summary: 'Agent 定义格式不受支持。', losses: [], blockers: ['unsupported-agent-format'],
+      }
+    }
+    if (agent.unsupportedFields.length > 0) {
+      return {
+        level: 'blocked',
+        risk: 'high',
+        summary: 'Agent 含不受支持或安全相关字段，需在 DSH 中重新配置。',
+        losses: [],
+        blockers: agent.unsupportedFields.map((field) => `unsupported-agent-field:${field}`),
+      }
+    }
+    const policy = resolveAgentToolPolicy(agent)
+    const elevated = policy.allowed.some((tool) => tool === 'bash' || tool === 'write' || tool === 'edit' || tool === 'web_search')
+    const losses = [
+      '模型偏好仅记录，不会自动应用为 DSH 默认模型。',
+      ...(agent.tools === undefined ? ['来源未声明工具白名单时，仅迁移只读工具（read、read_image、glob、grep）。'] : []),
+      ...policy.warnings,
+    ]
+    return {
+      level: 'adapted',
+      targetKind: 'agent-preset',
+      risk: elevated ? 'high' : 'medium',
+      summary: 'Agent 定义可转换为独立 DSH preset：来源提示词与受限官方工具集。',
+      losses,
+      blockers: [],
+      verifyMethod: 'inspect-effective-agent-preset',
     }
   }
 
