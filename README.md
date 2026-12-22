@@ -10,9 +10,11 @@ Phase 3C Agent Definitions 已实现：在 ProjectLink 与静态 Prompt Commands
 
 Phase 3D 增量已实现：只读发现 Claude Code、Codex 的无秘密 MCP 定义与插件安装意图，并严格投影为安全元数据（MCP 服务名、传输类型、URL origin、启用状态；插件标识、marketplace、版本和启用/安装状态）。配置中的环境变量、headers、命令参数、完整 URL、凭据与安装路径不会进入归档或界面。此类内容标记为 `archive-only`，不会生成 DSH 写入、不会自动连接或安装；目标端授权、安装与启用必须在 DSH 本地由用户确认。
 
+Phase 3E Conversations 只读索引已实现：通过 DSH 公开的 `sessionQuery` 只读接口按需刷新 DSH 会话元数据索引，展示标题、创建时间、工作目录、来源/origin、live/persisted、父子 lineage（含 fork 父级缺失、父会话不可用、循环等不完整诊断）和重复候选提示。导出仅对已索引会话调用 detached `readSession`，再使用本地 MIT 归属的派生 Markdown formatter 渲染用户/助手/工具可见内容；不索引或保存消息正文，不读取内部 JSONL/SQLite，不写入、激活或 flush 活动会话，也不调用会追加 turn 的 resume/fork/rename/tag API。Claude Code 与 Codex 当前没有可安全批量调用的官方只读导出接口，因此本阶段不解析其内部存储；需要导出时使用来源端的原生交互导出。
+
 当前版本只 materialize Agent Bridge 自己管理的 Instructions、无脚本 Skills、静态 Prompt Commands 与安全 Agent Definitions；不会修改 Claude Code、Codex 或项目文件，不传播删除，也不会自动处理 High/Forbidden 类别。模型偏好不会自动应用为 DSH 默认模型。
 
-当前以 DSH `0.3.0-rc.4` 构建：Host 插件和 Settings 页面此前已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖；受管 Skills 通过 preset scope 的内容目录验证生效 provider，同名遮蔽或环境内重名会显式报告而不是静默 first-wins。Agent Definitions 的注册、verify、启停、冷启动重建、重名与外部 preset ID 冲突由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交、重启后 agent preset 选择器展示与执行仍保留为人工验收项。
+当前以 DSH `0.3.0-rc.4` 构建：Host 插件和 Settings 页面此前已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖；受管 Skills 通过 preset scope 的内容目录验证生效 provider，同名遮蔽或环境内重名会显式报告而不是静默 first-wins。Agent Definitions 的注册、verify、启停、冷启动重建、重名与外部 preset ID 冲突由自动测试覆盖。Conversations 的索引刷新、lineage/重复候选、capability 门控、仓库 schema 与派生 Markdown 导出由自动测试覆盖；本机 DSH 会话正文未纳入自动测试。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交、重启后 agent preset 选择器展示与执行，以及真实 DSH 会话的 Conversations 刷新与导出仍保留为人工验收项。
 
 ## 当前主路径
 
@@ -58,7 +60,7 @@ Codex ───────┘
 1. 只读发现 Claude Code/Codex 数据并评估 DSH 兼容性。
 2. 为 Instructions、项目规则、Skills、静态 Prompt Commands 和 Agent Definitions 生成不可变 DSH 导入计划。
 3. 将获批内容安全导入独立 DSH 环境，并完成验证和回滚闭环。
-4. 已实现无秘密 MCP/Plugin 意图归档；继续扩展对话索引。
+4. 已实现无秘密 MCP/Plugin 意图归档，以及 DSH Conversations 只读元数据索引与派生 Markdown 导出。
 5. 支持从 DSH 导出到其他 Harness、记忆候选和受控自动化。
 
 ## 开发验证
