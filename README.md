@@ -6,11 +6,11 @@ Agent Bridge 是面向 DeepSeek Harness（DSH）的 Agent 环境迁移与兼容�
 
 ## 项目状态
 
-Phase 3B 静态 Prompt Commands 已实现：在 ProjectLink 之上，增加 Claude Code Commands 与 Codex 旧版 Prompts 的只读发现、安全语义筛选、不可变计划和 DSH scoped prompt wrapper；shell、Hook、工具声明和可执行文件仍会阻塞。
+Phase 3C Agent Definitions 已实现：在 ProjectLink 与静态 Prompt Commands 之上，增加 Claude Code `agents/*.md` 与 Codex `agents/*.toml` 的只读发现、安全语义筛选、不可变计划，并映射为 DSH agent preset。只迁移名称、描述、系统提示词、仅作元数据记录的模型偏好和经过收窄的工具策略；来源 prompt 作为独立的系统提示 section 注册，不进行模板插值。未声明工具时默认只读（read、read_image、glob、grep）；带参数的 Bash 等工具模式、未知工具和非成对工具组均不会授予。Hooks、permissionMode、sandbox/approval/provider/features、MCP、skills 等未支持的字段会阻塞该定义，不执行来源 Hook 或脚本，也不注册外部执行 provider。
 
-当前版本只 materialize Agent Bridge 自己管理的 Instructions、无脚本 Skills 与静态 Prompt Commands；不会修改 Claude Code、Codex 或项目文件，不传播删除，也不会自动处理 High/Forbidden 类别。
+当前版本只 materialize Agent Bridge 自己管理的 Instructions、无脚本 Skills、静态 Prompt Commands 与安全 Agent Definitions；不会修改 Claude Code、Codex 或项目文件，不传播删除，也不会自动处理 High/Forbidden 类别。模型偏好不会自动应用为 DSH 默认模型。
 
-当前以 DSH `0.3.0-rc.3` 构建并运行：Host 插件和 Settings 页面已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交仍保留为人工验收项。
+当前以 DSH `0.3.0-rc.4` 构建：Host 插件和 Settings 页面此前已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖；受管 Skills 通过 preset scope 的内容目录验证生效 provider，同名遮蔽或环境内重名会显式报告而不是静默 first-wins。Agent Definitions 的注册、verify、启停、冷启动重建、重名与外部 preset ID 冲突由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交、重启后 agent preset 选择器展示与执行仍保留为人工验收项。
 
 ## 当前主路径
 
@@ -25,7 +25,7 @@ Codex ───────┘
 - 用户级和项目级 Instructions
 - `AGENTS.md` / `CLAUDE.md`
 - Skills 及其静态 references、assets 和 scripts
-- 静态 Prompt Commands；后续阶段扩展 Agent definitions、无秘密 MCP 定义和插件安装意图
+- 静态 Prompt Commands 与安全 Agent Definitions；后续阶段扩展无秘密 MCP 定义和插件安装意图
 - 项目关联信息
 - 后续阶段的历史对话只读索引和经审批的记忆候选
 
@@ -54,9 +54,9 @@ Codex ───────┘
 ## 计划阶段
 
 1. 只读发现 Claude Code/Codex 数据并评估 DSH 兼容性。
-2. 为 Instructions、项目规则、Skills 和静态 Prompt Commands 生成不可变 DSH 导入计划。
+2. 为 Instructions、项目规则、Skills、静态 Prompt Commands 和 Agent Definitions 生成不可变 DSH 导入计划。
 3. 将获批内容安全导入独立 DSH 环境，并完成验证和回滚闭环。
-4. 扩展 Agent definitions、MCP/Plugin 意图和对话索引。
+4. 扩展无秘密 MCP/Plugin 意图和对话索引。
 5. 支持从 DSH 导出到其他 Harness、记忆候选和受控自动化。
 
 ## 开发验证

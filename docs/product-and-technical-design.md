@@ -1,11 +1,11 @@
 # Agent Bridge 产品与技术方案
 
-- 状态：方案草案 v2；Phase 0–2、Phase 3A-1 环境管理与 Phase 3A-2 ProjectLink 已实现并完成本机运行验证
+- 状态：方案草案 v2；Phase 0–2、Phase 3A-1 环境管理、Phase 3A-2 ProjectLink、Phase 3B Commands 与 Phase 3C Agent Definitions 已实现
 - 日期：2026-11-06
 - 目标宿主：DeepSeek Harness（Cordis Host + Client 插件）
 - 产品名：Agent Bridge
 
-> 当前门禁：Phase 2 仅 materialize 用户明确确认、执行前重新校验且由 Agent Bridge 管理的 Instructions 与无脚本 Skills；不修改来源端、不传播删除、不自动处理 High/Forbidden 类别。
+> 当前门禁：仅 materialize 用户明确确认、执行前重新校验且由 Agent Bridge 管理的 Instructions、无脚本 Skills、静态 Prompt Commands 与安全 Agent Definitions；不修改来源端、不传播删除、不自动处理 High/Forbidden 类别。
 
 ## 1. 产品定义
 
@@ -162,7 +162,7 @@ MVP 不面向多人组织集中策略管理。组织策略只识别和尊重，�
   - `Imported from Claude Code`
   - `Imported from Codex`
 - 第一版不自动把两个来源合并成统一 environment。
-- Commands、Agent definitions、MCP 和 Plugins 在完成专门安全映射前不进入首个导入切片。
+- MCP 和 Plugins 在完成专门安全映射前不进入当前导入切片。
 - Agent Bridge 只管理自己创建的 materialization，不覆盖其他插件或用户贡献。
 
 ### 4.3 待实现前进一步验证
@@ -713,13 +713,15 @@ Phase 3A-1 实现状态（2026-11-13）：已完成独立 Environments 页面，
 
 Phase 3A-2 实现状态（2026-11-20）：已完成 DSH Workspace 选择、canonical path/Git repository/worktree identity 探测、候选置信度与原因、用户确认/拆分、持久 ProjectLink，并验证关联 revision 变化会令旧 Import Plan 过期；Git remote 在进入 hash 前移除 userinfo/query/fragment，不读取凭证。
 
-Phase 3B 实现状态（2026-12-17）：已完成 Claude Code `commands/*.md`、项目 `.claude/commands/*.md` 与 Codex 兼容旧格式 `prompts/*.md` 的静态 Prompt Command 发现和 DSH scoped command wrapper；只展开 `$ARGUMENTS`/`{{ input }}` 等文本占位符并通过 `agent.steer` 提交用户消息，不执行参数或来源代码。带 shell/exec/hook/allowed-tools/tool frontmatter、shell code fence、可执行位或敏感内容的文件均阻塞。同一 imported environment 中的同名来源命令在计划阶段冲突；若目标 environment ID 被外部 preset 占用则整组阻塞。DSH 全局同名 Command 不算冲突，因为 imported preset 的 Agent-scoped 定义按正式契约安全覆盖全局层。冷启动恢复会从持久 materialization 重建 command catalog 配置并重新验证 preset composition。当前以 DSH `0.3.0-rc.3` 完成 Host/Client 激活检查和自动测试；真实会话 slash 菜单展示与提交因 Desktop 私有认证无法供独立自动浏览器复用，仍列为人工验收项。
+Phase 3B 实现状态（2026-12-17）：已完成 Claude Code `commands/*.md`、项目 `.claude/commands/*.md` 与 Codex 兼容旧格式 `prompts/*.md` 的静态 Prompt Command 发现和 DSH scoped command wrapper；只展开 `$ARGUMENTS`/`{{ input }}` 等文本占位符并通过 `agent.steer` 提交用户消息，不执行参数或来源代码。带 shell/exec/hook/allowed-tools/tool frontmatter、shell code fence、可执行位或敏感内容的文件均阻塞。同一 imported environment 中的同名来源命令在计划阶段冲突；若目标 environment ID 被外部 preset 占用则整组阻塞。DSH 全局同名 Command 不算冲突，因为 imported preset 的 Agent-scoped 定义按正式契约安全覆盖全局层。冷启动恢复会从持久 materialization 重建 command catalog 配置并重新验证 preset composition。当前以 DSH `0.3.0-rc.4` 完成 Host/Client 激活检查和自动测试；真实会话 slash 菜单展示与提交因 Desktop 私有认证无法供独立自动浏览器复用，仍列为人工验收项。
+
+技能验证加固（2026-12-22）：同一 imported environment 内同名 Skills 在计划阶段标记为 `duplicate-skill-name` 冲突，runtime 与 environment 插件也会显式拒绝同一环境内的同名 Skill，不再依赖 DSH 注册表的静默 first-wins；verify 通过 `agentPresets.acquireScope(environmentId)` 取得 preset ScopeKey 后读取 scoped skill catalog，确认每个受管 Skill 的生效 provider 为 `agent-bridge:<endpoint>`，被项目级 Skill（更小 rank）等条目遮蔽时返回 degraded 诊断；规划阶段同样以 scoped catalog 观测被遮蔽项并将其视为外部目标，避免覆盖。
+
+Phase 3C 实现状态（2026-12-22）：已完成 Claude Code `~/.claude/agents/*.md`、项目 `.claude/agents/*.md` 与 Codex `~/.codex/agents/*.toml`、项目 `.codex/agents/*.toml` 的只读 Agent Definitions 发现。仅迁移 `name`/`description`/系统提示词/仅作元数据记录的模型偏好与收窄后的工具策略；来源 prompt 作为独立系统提示 section 注册（`interpolate: false`），不进行模板插值。Claude 的 `hooks`、`permissionMode`、`skills`、`mcpServers` 等与 Codex 的 `sandbox_mode`、`approval_policy`、`model_provider`、`features`、`mcp_servers` 等未支持字段会阻塞定义；敏感内容、可执行位和符号链接会跳过或阻塞。工具策略将 Claude 工具映射为 DSH 官方工具插件行，带参数工具（如 `Bash(git:*)`）按族拒绝，未知工具不授予，未声明工具时默认只读（read、read_image、glob、grep），且 glob/grep、web_search/web_fetch 必须以成对工具整体挂载。每个受管 Agent 注册为独立 DSH agent preset（ID `agent-bridge-<endpoint>-<slug>-<hash8>`），使用 `@local/agent-bridge/agent` 提供系统提示并只挂载策略允许的官方工具插件；不注册外部执行 provider、不执行来源 Hook/脚本、不自动应用模型偏好。Agent 仍归属 `imported-<endpoint>` 环境以便管理和启停；规划阶段同一环境同名 Agent 记为 `duplicate-agent-name` 冲突，Agent Bridge 之外的同 ID preset 记为 `target-preset-owned-externally` 阻塞；verify 检查 env preset 与每个 agent preset 及期望插件行，冷启动从持久 materialization 重建。自动测试覆盖发现/解析/阻塞字段/工具策略/规划冲突/运行时注册与 verify/启停/冷启动/环境计数；重启后真实会话中的 agent preset 选择、执行与工具生效范围仍列为人工验收项（Desktop 私有认证无法供独立自动浏览器复用）。
 
 后续范围：
 
-- Agent definitions → preset/prompt/tool policy 的受控映射；
 - 无秘密 MCP 定义和 Plugin 安装意图；
-- 外部项目与 DSH workspace 关联；
 - 对话元数据索引、搜索和官方 Markdown 导出；
 - 导入 lineage 和重复检测。
 
@@ -740,7 +742,7 @@ Phase 3B 实现状态（2026-12-17）：已完成 Claude Code `commands/*.md`、
 
 ### 14.1 已核实事实
 
-- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2 与 Phase 3B，并以 DSH `0.3.0-rc.3` 完成当前运行验证。
+- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B 与 Phase 3C，并以 DSH `0.3.0-rc.4` 对齐依赖；Phase 3C 与技能验证加固的自动测试通过，真机重启后的 Agent preset 验收仍待执行。
 - 当前仓库采用 TypeScript 单 package、Vitest、tsdown 和 Zod，并包含 Host/Client bundle、Remote contract、storage domain 与自动测试。
 - DSH 当前提供 `settings.section`、`storageDomain`、`subprocess`、`systemPrompt`、`skills`、`agentPresets`、`commands`、`subagents` 和安全 settings view 等契约，具体见第 4 节。
 - DSH 插件 UI 应使用 locale 和 theme tokens，不依赖私有 Client UI 包。
@@ -753,7 +755,7 @@ Phase 3B 实现状态（2026-12-17）：已完成 Claude Code `commands/*.md`、
 3. 中间模型保持 vendor-neutral，DSH 是当前 managed target，未来可成为导出 source。
 4. 导入内容默认进入来源独立的 DSH environment/preset，不污染全局默认 Agent。
 5. 第一版不自动合并 Claude 和 Codex 来源。
-6. 当前发现范围包括 Instructions、项目规则、Skills 和静态 Prompt Commands；来源端始终只读。
+6. 当前发现范围包括 Instructions、项目规则、Skills、静态 Prompt Commands 与 Agent Definitions；来源端始终只读。
 7. 所有 DSH runtime 变更必须来自未过期的不可变计划，并经用户明确确认。
 8. 端点只读不等于零落盘：允许保存脱敏的插件派生数据。
 9. 带 scripts 的 Skill 是 High；扫描不执行，导入不自动赋予执行信任。
@@ -763,7 +765,7 @@ Phase 3B 实现状态（2026-12-17）：已完成 Claude Code `commands/*.md`、
 
 - Claude Code、Codex 各来源目录在未来版本上的兼容矩阵和弃用策略。
 - Skills references/assets 作为 DSH resource base 的完整安全寻址方式。
-- Agent definitions 中可安全、等价迁移的最小子集。
+- Agent definitions 的后续扩展：更多来源工具映射、来源版本矩阵，以及工具/feature 字段的安全等价语义。
 - Conversations 元数据与官方 Markdown 导出的稳定公开接口。
 - 未来 DSH → 目标 Harness 的公开写入能力。
 
