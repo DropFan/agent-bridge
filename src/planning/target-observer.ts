@@ -4,7 +4,7 @@ import type { MaterializationRecord } from '../materialization/contracts.js'
 import type { DshTargetObservation, TargetArtifactObservation } from './contracts.js'
 
 export interface SkillsReader {
-  snapshot(options?: { cwd?: string; signal?: AbortSignal }): Promise<{
+  snapshot(options?: { cwd?: string; signal?: AbortSignal; scope?: object }): Promise<{
     skills: Array<{ name: string; provider: string; source: string }>
     complete: boolean
   }>
@@ -16,6 +16,7 @@ export interface AgentPresetsReader {
     broken?: string
     rows: Array<{ entryId: string | null; moduleName: string; enabled: boolean | 'conditional' }>
   }>>
+  acquireScope?(id?: string): Promise<{ key: object; [Symbol.asyncDispose]?: () => Promise<void> }>
 }
 
 export async function observeDshTarget(
@@ -67,6 +68,55 @@ export async function observeDshTarget(
     warnings.push('dsh-agent-presets-service-unavailable')
   }
 
+  const shadowedRecordIds = new Set<string>()
+  const scopedSkillRecords = new Map<string, MaterializationRecord[]>()
+  for (const record of managedRecords) {
+    if (!record.enabled || record.targetKind !== 'skill-provider') continue
+    const preset = livePresets.get(record.environmentId)
+    if (!preset || preset.broken || !preset.active) continue
+    scopedSkillRecords.set(record.environmentId, [...(scopedSkillRecords.get(record.environmentId) ?? []), record])
+  }
+  if (scopedSkillRecords.size > 0) {
+    if (!skills || !agentPresets || typeof agentPresets.acquireScope !== 'function') {
+      complete = false
+      warnings.push('scoped-skill-observation-unavailable')
+    } else {
+      for (const [environmentId, records] of [...scopedSkillRecords.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+        let lease: { key: object; [Symbol.asyncDispose]?: () => Promise<void> }
+        try {
+          lease = await agentPresets.acquireScope(environmentId)
+        } catch {
+          complete = false
+          warnings.push(`scoped-skill-observation-failed:${environmentId}`)
+          continue
+        }
+        try {
+          const catalog = await skills.snapshot({ cwd, ...(signal ? { signal } : {}), scope: lease.key })
+          complete &&= catalog.complete
+          for (const record of records) {
+            const winner = catalog.skills.find((skill) => skill.name === record.artifactIdentity.logicalName)
+            if (winner && winner.provider === `agent-bridge:${record.sourceEndpointId}`) continue
+            shadowedRecordIds.add(record.id)
+            artifacts.push({
+              key: `${environmentId}:${identityKey(record.artifactIdentity)}`,
+              kind: 'skill',
+              logicalName: record.artifactIdentity.logicalName,
+              contentHash: sha256(JSON.stringify({ provider: winner?.provider ?? null, source: winner?.source ?? null })),
+              ownership: 'external',
+            })
+            warnings.push(`managed-skill-not-effective:${environmentId}:${record.id}:${winner?.provider ?? 'missing'}`)
+          }
+        } catch {
+          complete = false
+          warnings.push(`scoped-skill-observation-failed:${environmentId}`)
+        } finally {
+          const dispose = lease[Symbol.asyncDispose]
+          if (dispose) await dispose.call(lease).catch(() => undefined)
+        }
+      }
+    }
+  }
+
   for (const record of managedRecords) {
     if (!record.enabled) continue
     const preset = livePresets.get(record.environmentId)
@@ -75,6 +125,7 @@ export async function observeDshTarget(
       warnings.push(`managed-target-unavailable:${record.environmentId}:${record.id}`)
       continue
     }
+    if (shadowedRecordIds.has(record.id)) continue
     artifacts.push({
       key: `${record.environmentId}:${identityKey(record.artifactIdentity)}`,
       kind: record.artifactIdentity.kind,

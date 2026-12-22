@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MaterializationRecord } from '../materialization/contracts.js'
+import { duplicateSkillName } from '../materialization/validation.js'
 
 export const name = 'agent-bridge-environment'
 export const inject = ['systemPrompt', 'skills', 'commands']
@@ -15,6 +16,8 @@ export function apply(ctx: Context, config: EnvironmentConfig): Array<() => void
   const skills = ctx.get('skills') as { register(input: Record<string, unknown>): () => void } | undefined
   const commands = ctx.get('commands') as { register(input: Record<string, unknown>): () => void } | undefined
   if (!systemPrompt || !skills || !commands) throw new Error('environment-services-unavailable')
+  const duplicate = duplicateSkillName(config.records)
+  if (duplicate) throw new Error(`duplicate-skill-name:${duplicate}`)
 
   return config.records.filter((record) => record.enabled).map((record) => {
     if (record.targetKind === 'command-wrapper') {

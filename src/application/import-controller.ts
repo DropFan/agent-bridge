@@ -87,7 +87,7 @@ export class ImportController {
       run = { ...run, state: 'verifying' }; await this.repository.putRun(run)
       for (const result of run.operationResults) {
         const record = result.materializationId ? this.repository.listMaterializations().find((item) => item.id === result.materializationId) : undefined
-        if (!record || !(await this.runtime.verify(record))) throw new Error(`verify-failed:${result.operationId}`)
+        if (!record || !(await this.runtime.verify(record, projectCwd(snapshot)))) throw new Error(`verify-failed:${result.operationId}`)
         const operation = plan.operations.find((item) => item.id === result.operationId)!
         await this.repository.putBaseline({ key: operation.artifactKey, sourceEndpointId: operation.sourceEndpointId, sourceHash: operation.afterHash, portableHash: operation.afterHash, targetHash: operation.afterHash, targetRevision: target.revision, lastSuccessfulRunId: runId })
       }
@@ -144,7 +144,7 @@ export class ImportController {
 
   async verifyEnvironment(request: VerifyEnvironmentRequest): Promise<EnvironmentView> {
     if (!request?.environmentId) throw new Error('invalid-verify-environment-request')
-    const result = await this.runtime.verifyEnvironment(request.environmentId)
+    const result = await this.runtime.verifyEnvironment(request.environmentId, projectCwd(this.repository.latestSnapshot()))
     const view = this.environments().find((item) => item.id === request.environmentId)
     if (!view) throw new Error('environment-not-found')
     return { ...view, verifyState: result.valid ? (view.enabled ? 'verified' : 'disabled') : 'degraded', verifyDiagnostic: result.diagnostic, verifiedAt: new Date().toISOString() }
@@ -191,6 +191,10 @@ export class ImportController {
     if (!snapshot || snapshot.id !== id || snapshot.revision !== revision) throw new Error('scan-revision-changed')
     return snapshot
   }
+}
+
+function projectCwd(snapshot: ScanSnapshot | undefined): string | undefined {
+  return snapshot?.artifacts.find(({ artifact }) => artifact.identity.scope === 'project')?.artifact.identity.projectKey
 }
 
 function validateExecuteRequest(request: ExecuteImportPlanRequest): void {

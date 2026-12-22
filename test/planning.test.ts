@@ -3,6 +3,7 @@ import { generateImportPlan, planArtifactKey } from '../src/planning/compare.js'
 import { validateImportPlan } from '../src/planning/validate.js'
 import type { AssessedArtifact, PortableArtifact, ScanSnapshot } from '../src/shared/contracts.js'
 import type { ArtifactBaseline, DshTargetObservation } from '../src/planning/contracts.js'
+import type { MaterializationRecord } from '../src/materialization/contracts.js'
 
 function artifact(overrides: Partial<PortableArtifact> = {}): PortableArtifact {
   return {
@@ -66,6 +67,39 @@ describe('Phase 1 import planning', () => {
     const plan = generateImportPlan(snapshot([first, second]), target(), new Map(), { scanRevision: 3 })
     expect(plan.operations).toHaveLength(2)
     expect(plan.operations.every((item) => item.state === 'conflict' && item.reasons.includes('duplicate-command-name'))).toBe(true)
+  })
+
+  it('同一环境中的同名 Skills 在计划阶段冲突', () => {
+    const first = artifact({ identity: { kind: 'skill', scope: 'user', logicalName: 'deploy' }, normalizedContent: 'A', contentHash: 'a' })
+    const second = artifact({ identity: { kind: 'skill', scope: 'project', logicalName: 'deploy', projectKey: '/repo' }, normalizedContent: 'B', contentHash: 'b' })
+    const plan = generateImportPlan(snapshot([first, second]), target(), new Map(), { scanRevision: 3 })
+    expect(plan.operations).toHaveLength(2)
+    expect(plan.operations.every((item) => item.state === 'conflict' && item.reasons.includes('duplicate-skill-name'))).toBe(true)
+  })
+
+  it('scoped catalog 被项目 Skill 遮蔽时观测为外部目标', async () => {
+    const { observeDshTarget } = await import('../src/planning/target-observer.js')
+    const managed: MaterializationRecord = {
+      id: 'm', artifactKey: 'claude-code:skill:user::deploy', artifactIdentity: { kind: 'skill', scope: 'user', logicalName: 'deploy' },
+      sourceEndpointId: 'claude-code', environmentId: 'imported-claude-code', targetKind: 'skill-provider',
+      content: 'body', contentHash: 'h', enabled: true, createdAt: '', updatedAt: '', runId: 'r',
+    }
+    let scopedReads = 0
+    const observation = await observeDshTarget(
+      { snapshot: async (options) => ({
+        skills: options?.scope ? [{ name: 'deploy', provider: 'filesystem:project-dsh', source: 'project-dsh' }] : [],
+        complete: true,
+      }) },
+      {
+        compositionInventory: async () => [{ id: 'imported-claude-code', rows: [{ entryId: null, moduleName: '@local/agent-bridge/environment', enabled: true }] }],
+        acquireScope: async () => { scopedReads += 1; return { key: {} } },
+      },
+      '/repo', undefined, [managed],
+    )
+    expect(scopedReads).toBe(1)
+    expect(observation.artifacts.find((item) => item.key === 'imported-claude-code:skill:user::deploy')?.ownership).toBe('external')
+    expect(observation.artifacts.filter((item) => item.key === 'imported-claude-code:skill:user::deploy')).toHaveLength(1)
+    expect(observation.warnings.some((warning) => warning.startsWith('managed-skill-not-effective:imported-claude-code:m:'))).toBe(true)
   })
 
   it('带脚本 Skill 在 Phase 1 被阻塞', () => {

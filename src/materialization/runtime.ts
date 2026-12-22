@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { MaterializationRecord } from './contracts.js'
+import { duplicateSkillName } from './validation.js'
 
 interface AgentPresetsService {
   register(definition: {
@@ -14,6 +15,22 @@ interface AgentPresetsService {
     broken?: string
     rows: Array<{ moduleName: string; enabled: boolean | 'conditional'; fiberState?: number }>
   }>>
+  acquireScope?(id?: string): Promise<ScopeLease>
+}
+
+interface SkillSummary {
+  name: string
+  provider: string
+  source: string
+}
+
+interface SkillsService {
+  snapshot(options?: { cwd?: string; signal?: AbortSignal; scope?: object }): Promise<{ skills: SkillSummary[]; complete: boolean }>
+}
+
+interface ScopeLease {
+  key: object
+  [Symbol.asyncDispose]?: () => Promise<void>
 }
 
 export class MaterializationRuntime {
@@ -88,7 +105,7 @@ export class MaterializationRuntime {
     return changed
   }
 
-  async verifyEnvironment(environmentId: string): Promise<{ valid: boolean; diagnostic?: string }> {
+  async verifyEnvironment(environmentId: string, cwd?: string): Promise<{ valid: boolean; diagnostic?: string }> {
     const records = [...this.records.values()].filter((record) => record.environmentId === environmentId)
     const enabled = records.filter((record) => record.enabled)
     const preset = (await this.agentPresets().compositionInventory()).find((item) => item.id === environmentId)
@@ -100,17 +117,27 @@ export class MaterializationRuntime {
     if (commandRecords.some((record) => !record.command || record.command.name !== record.artifactIdentity.logicalName)) {
       return { valid: false, diagnostic: 'command-metadata-invalid' }
     }
+    const duplicate = duplicateSkillName(enabled)
+    if (duplicate) return { valid: false, diagnostic: `duplicate-skill-name:${duplicate}` }
+    const skillDiagnostic = await this.inspectSkills(environmentId, enabled, cwd)
+    if (skillDiagnostic) return { valid: false, diagnostic: skillDiagnostic }
     return { valid: true }
   }
 
-  async verify(record: MaterializationRecord): Promise<boolean> {
+  async verify(record: MaterializationRecord, cwd?: string): Promise<boolean> {
     const stored = this.records.get(record.id)
     if (stored?.contentHash !== record.contentHash || stored.enabled !== record.enabled) return false
     const preset = (await this.agentPresets().compositionInventory()).find((item) => item.id === record.environmentId)
     if (!record.enabled) return preset === undefined
     if (record.targetKind === 'command-wrapper' && (!record.command || record.command.name !== record.artifactIdentity.logicalName)) return false
-    return preset !== undefined && preset.broken === undefined
-      && preset.rows.some((row) => row.moduleName === '@local/agent-bridge/environment' && row.enabled === true)
+    if (preset === undefined || preset.broken !== undefined
+      || !preset.rows.some((row) => row.moduleName === '@local/agent-bridge/environment' && row.enabled === true)) return false
+    const enabled = [...this.records.values()].filter((item) => item.environmentId === record.environmentId && item.enabled)
+    if (duplicateSkillName(enabled)) return false
+    if (record.targetKind === 'skill-provider') {
+      return (await this.inspectSkills(record.environmentId, [record], cwd)) === undefined
+    }
+    return true
   }
 
   list(): MaterializationRecord[] { return [...this.records.values()] }
@@ -121,10 +148,12 @@ export class MaterializationRuntime {
   }
 
   private async rebuild(environmentId: string): Promise<void> {
+    const records = [...this.records.values()].filter((record) => record.environmentId === environmentId && record.enabled)
+    const duplicate = duplicateSkillName(records)
+    if (duplicate) throw new Error(`duplicate-skill-name:${duplicate}`)
     const previous = this.environments.get(environmentId)
     if (previous) await previous()
     this.environments.delete(environmentId)
-    const records = [...this.records.values()].filter((record) => record.environmentId === environmentId && record.enabled)
     if (!records.length) return
     const dispose = await this.agentPresets().register({
       id: environmentId,
@@ -142,6 +171,39 @@ export class MaterializationRuntime {
 
   private environmentIds(): string[] {
     return [...new Set([...this.records.values()].filter((record) => record.enabled).map((record) => record.environmentId))]
+  }
+
+  private async inspectSkills(
+    environmentId: string,
+    records: readonly MaterializationRecord[],
+    cwd?: string,
+  ): Promise<string | undefined> {
+    const skillRecords = records.filter((record) => record.enabled && record.targetKind === 'skill-provider')
+      .sort((left, right) => left.artifactIdentity.logicalName.localeCompare(right.artifactIdentity.logicalName))
+    if (!skillRecords.length) return undefined
+    const skills = this.ctx.get('skills') as SkillsService | undefined
+    if (!skills) return 'skills-service-unavailable'
+    const agentPresets = this.agentPresets()
+    if (typeof agentPresets.acquireScope !== 'function') return 'scoped-skill-observation-unavailable'
+    let catalog: { skills: SkillSummary[]; complete: boolean }
+    try {
+      const lease = await agentPresets.acquireScope(environmentId)
+      try {
+        catalog = await skills.snapshot({ ...(cwd ? { cwd } : {}), scope: lease.key })
+      } finally {
+        await lease[Symbol.asyncDispose]?.()
+      }
+    } catch {
+      return 'skill-observation-failed'
+    }
+    if (!catalog.complete) return 'skill-catalog-incomplete'
+    for (const record of skillRecords) {
+      const name = record.artifactIdentity.logicalName
+      const winner = catalog.skills.find((skill) => skill.name === name)
+      if (!winner) return `skill-missing:${name}`
+      if (winner.provider !== `agent-bridge:${record.sourceEndpointId}`) return `skill-shadowed:${name}:${winner.provider}`
+    }
+    return undefined
   }
 
   private agentPresets(): AgentPresetsService {
