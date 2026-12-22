@@ -43,6 +43,9 @@ describe('Client Remote contract', () => {
       '@local/agent-bridge#agentBridge/projectLinks',
       '@local/agent-bridge#agentBridge/confirmProjectLink',
       '@local/agent-bridge#agentBridge/unlinkProject',
+      '@local/agent-bridge#agentBridge/conversations',
+      '@local/agent-bridge#agentBridge/refreshConversations',
+      '@local/agent-bridge#agentBridge/exportConversation',
     ])
     for (const invocation of TYPERT.invocations) {
       expect(invocation.result).toMatchObject({ mode: 'strict', typeSymbol: expect.any(String) })

@@ -31,6 +31,8 @@ const runRequestSchema = () => z.object({ runId: z.string() })
 const discoverProjectsSchema = () => z.object({ workspaceId: z.string() })
 const confirmProjectSchema = () => z.object({ candidateId: z.string(), expectedRevision: z.string() })
 const unlinkProjectSchema = () => z.object({ linkId: z.string(), expectedRevision: z.number() })
+const refreshConversationsSchema = () => z.object({})
+const exportConversationSchema = () => z.object({ conversationId: z.string() })
 const runSchema = () => z.unknown()
 const environmentsSchema = () => z.array(z.unknown())
 const codec = (typeSymbol: string, create: () => ZodType) => ({ mode: 'strict' as const, typeSymbol, create })
@@ -53,6 +55,9 @@ return createTypertRemoteInfo({
     'agentBridge/projectLinks': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [], result: codec('@local/agent-bridge#ProjectLinks', () => z.array(z.unknown())) },
     'agentBridge/confirmProjectLink': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [{ name: 'request', source: 'json', codec: codec('@local/agent-bridge#ConfirmProjectLinkRequest', confirmProjectSchema), strictCodec: codec('@local/agent-bridge#ConfirmProjectLinkRequest', confirmProjectSchema) }], result: codec('@local/agent-bridge#ProjectLink', () => z.unknown()) },
     'agentBridge/unlinkProject': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [{ name: 'request', source: 'json', codec: codec('@local/agent-bridge#UnlinkProjectRequest', unlinkProjectSchema), strictCodec: codec('@local/agent-bridge#UnlinkProjectRequest', unlinkProjectSchema) }], result: codec('@local/agent-bridge#Boolean', () => z.boolean()) },
+    'agentBridge/conversations': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [], result: codec('@local/agent-bridge#ConversationIndexView', () => z.unknown()) },
+    'agentBridge/refreshConversations': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [{ name: 'request', source: 'json', codec: codec('@local/agent-bridge#RefreshConversationsRequest', refreshConversationsSchema), strictCodec: codec('@local/agent-bridge#RefreshConversationsRequest', refreshConversationsSchema) }], cancellation: { parameter: 'signal' }, result: codec('@local/agent-bridge#ConversationIndexView', () => z.unknown()) },
+    'agentBridge/exportConversation': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [{ name: 'request', source: 'json', codec: codec('@local/agent-bridge#ExportConversationRequest', exportConversationSchema), strictCodec: codec('@local/agent-bridge#ExportConversationRequest', exportConversationSchema) }], result: codec('@local/agent-bridge#ConversationExport', () => z.unknown()) },
   },
 }, z)
 }

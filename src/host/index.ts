@@ -4,6 +4,8 @@ import { createScanController, validateScanRequest, type Overview, type ScanRequ
 import { PlanController } from '../application/plan-controller.js'
 import { ImportController } from '../application/import-controller.js'
 import { ProjectController, type DiscoverProjectsRequest } from '../application/project-controller.js'
+import { ConversationController } from '../application/conversation-controller.js'
+import type { ConversationExport, ConversationIndexView, DshSessionQueryLike, ExportConversationRequest, RefreshConversationsRequest } from '../conversations/contracts.js'
 import type { ConfirmProjectLinkRequest, ProjectDiscoverySnapshot, ProjectLink, UnlinkProjectRequest } from '../projects/contracts.js'
 import { MaterializationRuntime } from '../materialization/runtime.js'
 import { observeDshTarget } from '../planning/target-observer.js'
@@ -24,6 +26,7 @@ export class AgentBridgeService extends TypertRemoteService {
   private planController?: PlanController
   private importController?: ImportController
   private projectController?: ProjectController
+  private conversationController?: ConversationController
   private domain?: import('../storage/domain.js').AgentBridgeDomain
 
   constructor(ctx: Context) {
@@ -55,6 +58,7 @@ export class AgentBridgeService extends TypertRemoteService {
     })
     await this.importController.restore()
     this.projectController = new ProjectController(repository, workspaceRegistry, subprocess)
+    this.conversationController = new ConversationController(repository, () => this.sessionQuery())
   }
 
   overview(): Overview {
@@ -85,6 +89,12 @@ export class AgentBridgeService extends TypertRemoteService {
   projectLinks(): ProjectLink[] { return this.requireProjectController().links() }
   confirmProjectLink(request: ConfirmProjectLinkRequest): Promise<ProjectLink> { return this.requireProjectController().confirm(request) }
   unlinkProject(request: UnlinkProjectRequest): Promise<boolean> { return this.requireProjectController().unlink(request) }
+  conversations(): ConversationIndexView { return this.requireConversationController().overview() }
+  refreshConversations(request: RefreshConversationsRequest, signal: AbortSignal): Promise<ConversationIndexView> {
+    if (request !== undefined && Object.keys(request).length > 0) throw new Error('invalid-refresh-conversations-request')
+    return this.requireConversationController().refresh(signal)
+  }
+  exportConversation(request: ExportConversationRequest): Promise<ConversationExport> { return this.requireConversationController().exportMarkdown(request) }
 
   private requireController(): ReturnType<typeof createScanController> {
     if (!this.controller) throw new Error('Agent Bridge is not ready')
@@ -103,6 +113,17 @@ export class AgentBridgeService extends TypertRemoteService {
     if (!this.projectController) throw new Error('Agent Bridge projects are not ready')
     return this.projectController
   }
+  private requireConversationController(): ConversationController {
+    if (!this.conversationController) throw new Error('Agent Bridge conversations are not ready')
+    return this.conversationController
+  }
+  private sessionQuery(): DshSessionQueryLike | undefined {
+    try {
+      return this.ctx.get('sessionQuery') as DshSessionQueryLike | undefined
+    } catch {
+      return undefined
+    }
+  }
 }
 
 markRemote('overview', AgentBridgeService.prototype.overview)
@@ -120,8 +141,11 @@ markRemote('discoverProjects', AgentBridgeService.prototype.discoverProjects)
 markRemote('projectLinks', AgentBridgeService.prototype.projectLinks)
 markRemote('confirmProjectLink', AgentBridgeService.prototype.confirmProjectLink)
 markRemote('unlinkProject', AgentBridgeService.prototype.unlinkProject)
+markRemote('conversations', AgentBridgeService.prototype.conversations)
+markRemote('refreshConversations', AgentBridgeService.prototype.refreshConversations)
+markRemote('exportConversation', AgentBridgeService.prototype.exportConversation)
 
-function markRemote(method: 'overview' | 'scan' | 'generatePlan' | 'validatePlan' | 'executePlan' | 'disableEnvironment' | 'setArtifactEnabled' | 'verifyEnvironment' | 'rollbackRun' | 'environments' | 'runs' | 'discoverProjects' | 'projectLinks' | 'confirmProjectLink' | 'unlinkProject', implementation: (...args: any[]) => unknown): void {
+function markRemote(method: 'overview' | 'scan' | 'generatePlan' | 'validatePlan' | 'executePlan' | 'disableEnvironment' | 'setArtifactEnabled' | 'verifyEnvironment' | 'rollbackRun' | 'environments' | 'runs' | 'discoverProjects' | 'projectLinks' | 'confirmProjectLink' | 'unlinkProject' | 'conversations' | 'refreshConversations' | 'exportConversation', implementation: (...args: any[]) => unknown): void {
   Remote(implementation, {
     kind: 'method',
     name: method,

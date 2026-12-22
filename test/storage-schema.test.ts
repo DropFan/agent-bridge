@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { agentBridgeDomainSpec } from '../src/storage/domain.js'
+import type { ConversationIndex } from '../src/conversations/contracts.js'
 import type { MaterializationRecord } from '../src/materialization/contracts.js'
 import type { ImportPlan } from '../src/planning/contracts.js'
 import type { ScanSnapshot } from '../src/shared/contracts.js'
@@ -56,5 +57,16 @@ describe('agent bridge storage schemas', () => {
       agent, enabled: true, createdAt: '', updatedAt: '', runId: 'r',
     }
     expect(parse<MaterializationRecord>('materializations', record).agent).toEqual(agent)
+  })
+
+  it('round-trips metadata-only conversation indexes', () => {
+    const index: ConversationIndex = {
+      provider: 'dsh', revision: 'revision', generatedAt: '2026-01-01T00:00:00Z', warnings: [],
+      conversations: [{
+        provider: 'dsh', nativeId: 'session', title: 'Title', titleSource: 'user', titleUpdatedAt: 2,
+        createdAt: 1, cwd: '/repo', live: false, persisted: true, isSeeded: false, lineage: { rootId: 'session', childIds: [], complete: true },
+      }],
+    }
+    expect(parse<ConversationIndex>('conversation_index', index)).toEqual(index)
   })
 })

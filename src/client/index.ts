@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
 .agent-bridge__source{font-weight:500}.agent-bridge__secondary{color:var(--dsw-alias-label-secondary)}.agent-bridge__mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-variant-numeric:tabular-nums}.agent-bridge__badge{display:inline-flex;align-items:center;min-height:22px;border:1px solid var(--dsw-alias-border-l1);border-radius:5px;padding:2px 7px;color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;white-space:nowrap}.agent-bridge__badge[data-tone=success]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 36%,transparent);color:var(--dsw-alias-state-success-primary)}.agent-bridge__badge[data-tone=warn]{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 38%,transparent);color:var(--dsw-alias-state-warn-primary)}.agent-bridge__badge[data-tone=error]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 38%,transparent);color:var(--dsw-alias-state-error-primary)}
 .agent-bridge__plan-tools{display:flex;align-items:center;gap:10px}.agent-bridge__freshness{font-size:12px}.agent-bridge__freshness[data-valid=true]{color:var(--dsw-alias-state-success-primary)}.agent-bridge__freshness[data-valid=false]{color:var(--dsw-alias-state-error-primary)}
 .agent-bridge__empty{display:flex;min-height:190px;align-items:center;justify-content:center;border-top:1px solid var(--dsw-alias-border-l1);border-bottom:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);text-align:center}.agent-bridge__empty-inner{max-width:420px}.agent-bridge__empty-title{display:block;margin-bottom:4px;color:var(--dsw-alias-label-primary);font-weight:500}
+.agent-bridge__preview{width:100%;min-height:280px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:12px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
 @media(max-width:760px){.agent-bridge{padding:16px 16px 32px}.agent-bridge__header{display:block}.agent-bridge__actions{margin-top:14px}.agent-bridge__health{display:block}.agent-bridge__error{margin-top:6px}.agent-bridge__tabs{gap:18px}.agent-bridge__section-head{display:block}.agent-bridge__plan-tools{margin-top:10px}.agent-bridge__summary{overflow:auto}.agent-bridge__metric{min-width:105px}.agent-bridge__table thead{display:none}.agent-bridge__table tr{display:block;padding:9px 0;border-top:1px solid var(--dsw-alias-border-l1)}.agent-bridge__table tbody tr:first-child{border-top:0}.agent-bridge__table td{display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;border:0;padding:4px 0}.agent-bridge__table td:before{content:attr(data-label);color:var(--dsw-alias-label-secondary);font-size:11px}.agent-bridge__table-wrap{overflow:visible}}
 @media(prefers-reduced-motion:reduce){.agent-bridge__button:active:not(:disabled){transform:none}}
 `
@@ -39,6 +40,7 @@ window.__ModuleLoader__.load({
         empty: 'No source snapshot', emptyHint: 'Scan Claude Code and Codex to build a migration inventory.', noPlan: 'No import plan', noPlanHint: 'Scan sources, then generate a plan to review every proposed change.',
         source: 'Source', category: 'Item', target: 'DSH target', compatibility: 'Support', result: 'Result', time: 'Time', state: 'Status', action: 'Action', risk: 'Risk', reason: 'Explanation',
         endpoints: 'Endpoint health', endpointsHint: 'Availability and versions detected during the latest scan.', inventory: 'Migration inventory', inventoryHint: 'Portable items grouped by source and DSH target.', planTitle: 'Proposed operations', planHint: 'Review every change, conflict, and risk before explicitly approving execution.', activityTitle: 'Recent activity', activityHint: 'Scans, import runs, verification, and rollback history.',
+        conversationsTab: 'Conversations', conversationsTitle: 'Conversation index', conversationsHint: 'Read-only metadata from DSH session listings. No message bodies are indexed.', refreshIndex: 'Refresh index', refreshingIndex: 'Refreshing…', exportMarkdown: 'Export Markdown', exportingMarkdown: 'Exporting…', noConversations: 'No conversation index', noConversationsHint: 'Refresh to read DSH session metadata. Nothing is written to sessions.', conversationsUnavailable: 'DSH session index is unavailable', conversationsUnavailableHint: 'The DSH sessionQuery service is not available in this Host.', duplicateCandidates: 'Duplicate candidates', conversationTitle: 'Conversation', created: 'Created', lineage: 'Lineage', exported: 'Markdown export', exportHint: 'Derived from a detached, read-only DSH session snapshot. Nothing is written back to the session.', close: 'Close', root: 'Root', parent: 'Parent', children: 'children', live: 'Live', persisted: 'Persisted', forkSeed: 'Fork lineage', subagent: 'Subagent', side: 'Side conversation', rewind: 'Rewind child', warnings: 'Warnings',
         operations: 'Operations', blockers: 'Blockers', conflicts: 'Conflicts', proposed: 'Ready', digest: 'Plan', fresh: 'Fresh', expired: 'Expired', unavailable: 'Host Remote is unavailable. Verify that the DSH API Gateway composed this plugin.',
       },
       zh: {
@@ -47,6 +49,7 @@ window.__ModuleLoader__.load({
         empty: '尚无来源快照', emptyHint: '扫描 Claude Code 与 Codex，建立迁移清单。', noPlan: '尚无导入计划', noPlanHint: '先扫描来源，再生成计划以逐项审阅变更。',
         source: '来源', category: '内容', target: 'DSH 目标', compatibility: '支持情况', result: '结果', time: '时间', state: '状态', action: '操作', risk: '风险', reason: '说明',
         endpoints: '端点健康', endpointsHint: '最近一次扫描检测到的可用性与版本。', inventory: '迁移清单', inventoryHint: '按来源和 DSH 目标整理的可移植内容。', planTitle: '拟议操作', planHint: '执行前逐项审阅变更、冲突和风险，并明确批准。', activityTitle: '近期活动', activityHint: '扫描、导入、验证和回滚记录。',
+        conversationsTab: '会话', conversationsTitle: '会话索引', conversationsHint: '仅从 DSH 会话列表读取只读元数据，不索引消息正文。', refreshIndex: '刷新索引', refreshingIndex: '刷新中…', exportMarkdown: '导出 Markdown', exportingMarkdown: '导出中…', noConversations: '尚无会话索引', noConversationsHint: '刷新以读取 DSH 会话元数据，不会写入任何会话。', conversationsUnavailable: 'DSH 会话索引不可用', conversationsUnavailableHint: '当前 Host 未提供 DSH sessionQuery 服务。', duplicateCandidates: '重复候选', conversationTitle: '会话', created: '创建时间', lineage: '会话谱系', exported: 'Markdown 导出', exportHint: '内容派生自分离的只读 DSH 会话快照，不会写回会话。', close: '关闭', root: '根会话', parent: '父会话', children: '个子会话', live: '运行中', persisted: '已持久化', forkSeed: 'Fork 继承', subagent: '子代理', side: '侧边会话', rewind: '回退子会话', warnings: '警告',
         operations: '操作数', blockers: '阻塞', conflicts: '冲突', proposed: '待审阅', digest: '计划', fresh: '未过期', expired: '已过期', unavailable: 'Host Remote 不可用，请确认 DSH API Gateway 已组合本插件。',
       },
     }
@@ -67,6 +70,10 @@ window.__ModuleLoader__.load({
       const [runs, setRuns] = React.useState([] as any[])
       const [projectSnapshot, setProjectSnapshot] = React.useState(undefined as any)
       const [projectLinks, setProjectLinks] = React.useState([] as any[])
+      const [conversationView, setConversationView] = React.useState(undefined as any)
+      const [refreshingConversations, setRefreshingConversations] = React.useState(false)
+      const [exportingConversationId, setExportingConversationId] = React.useState('')
+      const [conversationExport, setConversationExport] = React.useState(undefined as any)
       const workspaceSnapshot = props.useWorkspaces ? props.useWorkspaces((snapshot: any) => snapshot) : { items: [] }
       const [selectedWorkspaceId, setSelectedWorkspaceId] = React.useState('')
       React.useEffect(() => {
@@ -77,8 +84,8 @@ window.__ModuleLoader__.load({
       const load = React.useCallback(async () => {
         try {
           setError('')
-          const [nextOverview, nextEnvironments, nextRuns, nextLinks] = await Promise.all([remoteCall('overview'), remoteCall('environments'), remoteCall('runs'), remoteCall('projectLinks')])
-          setOverview(nextOverview); setEnvironments(nextEnvironments); setRuns(nextRuns); setProjectLinks(nextLinks)
+          const [nextOverview, nextEnvironments, nextRuns, nextLinks, nextConversations] = await Promise.all([remoteCall('overview'), remoteCall('environments'), remoteCall('runs'), remoteCall('projectLinks'), remoteCall('conversations')])
+          setOverview(nextOverview); setEnvironments(nextEnvironments); setRuns(nextRuns); setProjectLinks(nextLinks); setConversationView(nextConversations)
         } catch {
           setError(copy.unavailable)
         } finally {
@@ -125,14 +132,26 @@ window.__ModuleLoader__.load({
       }
       const confirmProjectLink = async (candidateId: string) => { await remoteCall('confirmProjectLink', { candidateId, expectedRevision: projectSnapshot.revision }); await Promise.all([discoverProjects(), load()]) }
       const unlinkProject = async (linkId: string, expectedRevision: number) => { await remoteCall('unlinkProject', { linkId, expectedRevision }); await Promise.all([discoverProjects(), load()]) }
+      const refreshConversations = async () => {
+        setRefreshingConversations(true); setError('')
+        try { setConversationView(await remoteCall('refreshConversations', {})); setConversationExport(undefined) }
+        catch (reason) { setError(reason instanceof Error ? reason.message : copy.unavailable) }
+        finally { setRefreshingConversations(false) }
+      }
+      const exportConversation = async (conversationId: string) => {
+        setExportingConversationId(conversationId); setError('')
+        try { setConversationExport(await remoteCall('exportConversation', { conversationId })) }
+        catch (reason) { setError(reason instanceof Error ? reason.message : copy.unavailable) }
+        finally { setExportingConversationId('') }
+      }
 
       const snapshot = overview?.snapshot
       const phaseState = snapshot?.state ?? 'idle'
-      const tabs = [['overview', copy.overview], ['import', copy.import], ['environments', copy.environmentsTab], ['projects', copy.projectsTab], ['activity', copy.activity]]
+      const tabs = [['overview', copy.overview], ['import', copy.import], ['environments', copy.environmentsTab], ['projects', copy.projectsTab], ['conversations', copy.conversationsTab], ['activity', copy.activity]]
       return h('main', { className: 'agent-bridge', 'aria-labelledby': 'agent-bridge-title' },
         h('header', { className: 'agent-bridge__header' },
           h('div', { className: 'agent-bridge__identity' },
-            h('div', { className: 'agent-bridge__title-row' }, h('h1', { id: 'agent-bridge-title', className: 'agent-bridge__title' }, copy.title), h('span', { className: 'agent-bridge__version' }, 'Phase 3D')),
+            h('div', { className: 'agent-bridge__title-row' }, h('h1', { id: 'agent-bridge-title', className: 'agent-bridge__title' }, copy.title), h('span', { className: 'agent-bridge__version' }, 'Phase 3E')),
             h('p', { className: 'agent-bridge__subtitle' }, copy.subtitle)),
           h('div', { className: 'agent-bridge__actions' },
             h('select', { className: 'agent-bridge__button', value: selectedWorkspaceId, onChange: (event: any) => { setSelectedWorkspaceId(event.target.value); setProjectSnapshot(undefined) }, 'aria-label': 'DSH Workspace' },
@@ -145,7 +164,7 @@ window.__ModuleLoader__.load({
           error ? h('p', { className: 'agent-bridge__error', role: 'alert' }, error) : h('span', { className: 'agent-bridge__meta' }, snapshot ? formatTime(snapshot.completedAt) : '—')),
         h('nav', { className: 'agent-bridge__tabs', role: 'tablist', 'aria-label': copy.title },
           ...tabs.map(([id, label]) => h('button', { key: id, className: 'agent-bridge__tab', role: 'tab', type: 'button', 'aria-selected': tab === id, onClick: () => setTab(id) }, label))),
-        h('section', { className: 'agent-bridge__panel', role: 'tabpanel', tabIndex: 0 }, renderPanel(h, tab, copy, overview, loading, validation, validatePlan, { confirmed, setConfirmed, executing, executePlan, environments, disableEnvironment, setArtifactEnabled, verifyEnvironment, runs, rollbackRun, projectSnapshot, projectLinks, discoverProjects, confirmProjectLink, unlinkProject })))
+        h('section', { className: 'agent-bridge__panel', role: 'tabpanel', tabIndex: 0 }, renderPanel(h, tab, copy, overview, loading, validation, validatePlan, { confirmed, setConfirmed, executing, executePlan, environments, disableEnvironment, setArtifactEnabled, verifyEnvironment, runs, rollbackRun, projectSnapshot, projectLinks, discoverProjects, confirmProjectLink, unlinkProject, conversationView, refreshingConversations, refreshConversations, exportingConversationId, exportConversation, conversationExport })))
     }
 
     function useLocale(): string {
@@ -168,6 +187,7 @@ window.__ModuleLoader__.load({
       if (loading) return emptyState(h, '…', '')
       if (tab === 'environments') return renderEnvironments(h, copy, execution)
       if (tab === 'projects') return renderProjects(h, copy, execution)
+      if (tab === 'conversations') return renderConversations(h, copy, execution)
       if (tab === 'activity') return renderActivity(h, copy, overview?.activities ?? [], execution)
       const snapshot = overview?.snapshot
       if (!snapshot) return emptyState(h, copy.empty, copy.emptyHint)
@@ -242,6 +262,54 @@ window.__ModuleLoader__.load({
           ]))))
     }
 
+    function renderConversations(h: any, copy: Copy, execution: any): unknown {
+      const view = execution.conversationView
+      const capability = view?.capability
+      if (!capability?.available) {
+        return h('div', null,
+          sectionHead(h, copy.conversationsTitle, copy.conversationsHint),
+          emptyState(h, copy.conversationsUnavailable, copy.conversationsUnavailableHint))
+      }
+      const index = view.index
+      const conversations = index?.conversations ?? []
+      const duplicateCandidates = conversations.filter((conversation: any) => conversation.duplicateGroup).length
+      const exported = execution.conversationExport ? h('section', { style: { marginBottom: 28 } },
+        sectionHead(h, copy.exported, execution.conversationExport.title ?? copy.conversationTitle, formatTime(execution.conversationExport.generatedAt)),
+        h('p', { className: 'agent-bridge__meta' }, copy.exportHint),
+        ...(execution.conversationExport.notices ?? []).map((notice: string, noticeIndex: number) => h('p', { className: 'agent-bridge__meta', key: noticeIndex }, notice)),
+        h('textarea', { className: 'agent-bridge__preview', readOnly: true, value: execution.conversationExport.markdown, 'aria-label': copy.exportMarkdown })) : null
+      return h('div', null,
+        h('div', { className: 'agent-bridge__section-head' },
+          h('div', null, h('h2', { className: 'agent-bridge__section-title' }, copy.conversationsTitle), h('p', { className: 'agent-bridge__section-copy' }, copy.conversationsHint)),
+          h('button', { className: 'agent-bridge__button', type: 'button', disabled: execution.refreshingConversations, onClick: execution.refreshConversations }, execution.refreshingConversations ? copy.refreshingIndex : copy.refreshIndex)),
+        exported,
+        index ? h('div', null,
+          summary(h, [[conversations.length, copy.conversationsTab], [duplicateCandidates, copy.duplicateCandidates], [index.warnings?.length ?? 0, copy.warnings]]),
+          h('p', { className: 'agent-bridge__meta' }, `${copy.digest} ${index.revision.slice(0, 12)} · ${formatTime(index.generatedAt)}`),
+          conversations.length ? table(h, [copy.conversationTitle, copy.source, copy.created, copy.lineage, copy.state, copy.action], conversations.map((conversation: any) => {
+            const lineage = conversation.lineage
+            const lineageParts: string[] = []
+            if (lineage.rootId) lineageParts.push(`${copy.root} ${lineage.rootId.slice(0, 12)}`)
+            if (lineage.parentId) lineageParts.push(`${copy.parent} ${lineage.parentId.slice(0, 12)}`)
+            if (lineage.childIds?.length) lineageParts.push(`${lineage.childIds.length} ${copy.children}`)
+            if (!lineage.complete) lineageParts.push(lineage.note ? displayReasons(copy, [lineage.note]) : copy.lineage)
+            const states: unknown[] = []
+            if (conversation.origin) states.push(badge(h, displayValue(copy, conversation.origin), toneFor(conversation.origin)))
+            if (conversation.isSeeded) states.push(badge(h, copy.forkSeed, 'warn'))
+            if (conversation.duplicateGroup) states.push(badge(h, displayValue(copy, 'duplicate-candidate'), 'warn'))
+            if (conversation.live) states.push(badge(h, copy.live, 'success'))
+            if (conversation.persisted) states.push(badge(h, copy.persisted, 'neutral'))
+            return [
+              h('span', null, h('span', { className: 'agent-bridge__source' }, conversation.title ?? 'Untitled Session'), h('span', { className: 'agent-bridge__secondary' }, ` · ${conversation.nativeId}`)),
+              endpointLabel(conversation.provider),
+              formatTimestamp(conversation.createdAt),
+              h('span', { className: 'agent-bridge__secondary' }, lineageParts.join(' · ')),
+              h('span', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } }, ...states),
+              h('button', { className: 'agent-bridge__button', type: 'button', disabled: execution.exportingConversationId === conversation.nativeId, onClick: () => execution.exportConversation(conversation.nativeId) }, execution.exportingConversationId === conversation.nativeId ? copy.exportingMarkdown : copy.exportMarkdown),
+            ]
+          })) : emptyState(h, copy.noConversations, copy.noConversationsHint)) : emptyState(h, copy.noConversations, copy.noConversationsHint))
+    }
+
     function renderActivity(h: any, copy: Copy, rows: any[], execution: any): unknown {
       return h('div', null,
         execution.runs.length ? h('div', null, sectionHead(h, 'Import runs', '', `${execution.runs.length}`), table(h, [copy.time, copy.state, copy.result, copy.action], execution.runs.map((run: any) => [formatTime(run.startedAt), badge(h, displayValue(copy, run.state), toneFor(run.state)), run.diagnostic ?? `${run.operationResults.length} operations`, h('button', { className: 'agent-bridge__button', disabled: run.state !== 'completed', onClick: () => execution.rollbackRun(run.id) }, copy.rollback)])), h('div', { style: { height: 28 } })) : null,
@@ -271,6 +339,7 @@ window.__ModuleLoader__.load({
         exact: ['Exact match', '精确匹配'], strong: ['Strong match', '高置信匹配'], candidate: ['Candidate', '候选'], none_match: ['No match', '无匹配'],
         verified: ['Verified', '验证通过'], degraded: ['Needs attention', '需要处理'],
         enabled: ['Enabled', '已启用'], disabled: ['Disabled', '已停用'], artifacts: ['artifacts', '项内容'],
+        subagent: ['Subagent', '子代理'], side: ['Side conversation', '侧边会话'], rewind: ['Rewind child', '回退子会话'], 'duplicate-candidate': ['Duplicate candidate', '重复候选'],
       }
       return (map[value] ?? [value, value])[zh ? 1 : 0]
     }
@@ -300,6 +369,9 @@ window.__ModuleLoader__.load({
         'ambiguous-equal-score': ['Multiple workspaces match equally', '多个 Workspace 匹配度相同'],
         'no-workspace-match': ['No matching DSH workspace', '未找到匹配的 DSH Workspace'],
         'project-link-revision-changed': ['Project association changed', '项目关联已变化'],
+        'fork-parent-not-recorded': ['Fork lineage is incomplete: the parent session was not recorded', 'Fork 谱系不完整：未记录来源父会话'],
+        'parent-session-unavailable': ['Parent session is not available in the DSH session list', 'DSH 会话列表中找不到父会话'],
+        'lineage-cycle': ['Lineage contains a cycle', '会话谱系存在循环'],
         'scan-revision-changed': ['A newer source scan exists', '已有更新的来源扫描'],
         'source-changed': ['Source content changed after planning', '来源内容在计划生成后已变化'],
         'target-revision-changed': ['DSH target changed after planning', 'DSH 目标在计划生成后已变化'],
@@ -308,6 +380,7 @@ window.__ModuleLoader__.load({
       return reasons.map((reason) => (map[reason] ?? [reason, reason])[zh ? 1 : 0]).join('；')
     }
     function formatTime(value: string): string { try { return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) } catch { return value } }
+    function formatTimestamp(value: number): string { try { return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) } catch { return String(value) } }
 
     function table(h: any, headers: string[], rows: unknown[][]): unknown {
       return h('div', { className: 'agent-bridge__table-wrap' }, h('table', { className: 'agent-bridge__table' },

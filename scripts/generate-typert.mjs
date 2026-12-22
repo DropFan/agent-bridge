@@ -18,6 +18,8 @@ const definitions = [
   schema('discoverProjectsSchema', `z.object({ workspaceId: z.string() })`),
   schema('confirmProjectSchema', `z.object({ candidateId: z.string(), expectedRevision: z.string() })`),
   schema('unlinkProjectSchema', `z.object({ linkId: z.string(), expectedRevision: z.number() })`),
+  schema('refreshConversationsSchema', `z.object({})`),
+  schema('exportConversationSchema', `z.object({ conversationId: z.string() })`),
 ].join('\n')
 const codec = (symbol, create) => `{ mode: 'strict', typeSymbol: '${symbol}', create: ${create} }`
 const method = (name, params, result, cancellation = false) => `'agentBridge/${name}': { service: 'agentBridge', invocation: { kind: 'direct' }, parameters: [${params}], ${cancellation ? "cancellation: { parameter: 'signal' }," : ''} result: ${result} }`
@@ -37,7 +39,10 @@ ${method('runs', '', codec('@local/agent-bridge#ImportRuns', '() => z.array(z.un
 ${method('discoverProjects', parameter('request', '@local/agent-bridge#DiscoverProjectsRequest', 'discoverProjectsSchema'), codec('@local/agent-bridge#ProjectDiscoverySnapshot', '() => z.unknown()'), true)},
 ${method('projectLinks', '', codec('@local/agent-bridge#ProjectLinks', '() => z.array(z.unknown())'))},
 ${method('confirmProjectLink', parameter('request', '@local/agent-bridge#ConfirmProjectLinkRequest', 'confirmProjectSchema'), codec('@local/agent-bridge#ProjectLink', '() => z.unknown()'))},
-${method('unlinkProject', parameter('request', '@local/agent-bridge#UnlinkProjectRequest', 'unlinkProjectSchema'), codec('@local/agent-bridge#Boolean', '() => z.boolean()'))}
+${method('unlinkProject', parameter('request', '@local/agent-bridge#UnlinkProjectRequest', 'unlinkProjectSchema'), codec('@local/agent-bridge#Boolean', '() => z.boolean()'))},
+${method('conversations', '', codec('@local/agent-bridge#ConversationIndexView', '() => z.unknown()'))},
+${method('refreshConversations', parameter('request', '@local/agent-bridge#RefreshConversationsRequest', 'refreshConversationsSchema'), codec('@local/agent-bridge#ConversationIndexView', '() => z.unknown()'), true)},
+${method('exportConversation', parameter('request', '@local/agent-bridge#ExportConversationRequest', 'exportConversationSchema'), codec('@local/agent-bridge#ConversationExport', '() => z.unknown()'))}
 }`
 const common = `import { z } from 'zod'\nimport { createTypertRemoteInfo } from '@deepseek-ai/dsh-typert-protocol/remote-info'\n${definitions}\nconst info = createTypertRemoteInfo({ package: '@local/agent-bridge', methods: ${methods} }, z)\n`
 writeFileSync(join(out, 'typert.remote-client.js'), `${common}export const TYPERT_REMOTE = info\nexport default TYPERT_REMOTE\n`)

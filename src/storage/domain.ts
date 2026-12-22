@@ -5,6 +5,7 @@ import type { ArtifactBaseline, ImportPlan } from '../planning/contracts.js'
 import type { ImportRun, MaterializationRecord, OperationState } from '../materialization/contracts.js'
 import { sha256 } from '../shared/hash.js'
 import type { ProjectLink } from '../projects/contracts.js'
+import type { ConversationIndex, ConversationProvider } from '../conversations/contracts.js'
 
 const endpointStatusSchema = z.object({
   id: z.enum(['claude-code', 'codex', 'dsh']),
@@ -153,6 +154,40 @@ const activitySchema: z.ZodType<ActivityRecord> = z.object({
   endedAt: z.string().optional(),
   summary: z.string(),
 })
+const conversationLineageSchema = z.object({
+  rootId: z.string().optional(),
+  parentId: z.string().optional(),
+  childIds: z.array(z.string()),
+  complete: z.boolean(),
+  note: z.enum(['fork-parent-not-recorded', 'parent-session-unavailable', 'lineage-cycle']).optional(),
+})
+
+const conversationMetadataSchema = z.object({
+  provider: z.literal('dsh'),
+  nativeId: z.string(),
+  title: z.string().optional(),
+  titleSource: z.enum(['fallback', 'user', 'provider']).optional(),
+  titleUpdatedAt: z.number().optional(),
+  createdAt: z.number(),
+  cwd: z.string().optional(),
+  origin: z.enum(['subagent', 'side', 'rewind']).optional(),
+  delegationDepth: z.number().optional(),
+  agentPreset: z.string().optional(),
+  live: z.boolean(),
+  persisted: z.boolean(),
+  isSeeded: z.boolean(),
+  formatStatus: z.enum(['current', 'migration-required']).optional(),
+  lineage: conversationLineageSchema,
+  duplicateGroup: z.string().optional(),
+})
+
+const conversationIndexSchema = z.object({
+  provider: z.literal('dsh'),
+  revision: z.string(),
+  generatedAt: z.string(),
+  conversations: z.array(conversationMetadataSchema),
+  warnings: z.array(z.string()),
+}) as unknown as z.ZodType<ConversationIndex>
 
 export const agentBridgeDomainSpec = defineDomain({
   name: 'agent_bridge',
@@ -168,6 +203,7 @@ export const agentBridgeDomainSpec = defineDomain({
     baselines: domainTable<string, ArtifactBaseline>(baselineSchema),
     project_links: domainTable<string, ProjectLink>(projectLinkSchema),
     activities: domainTable<string, ActivityRecord>(activitySchema),
+    conversation_index: domainTable<string, ConversationIndex>(conversationIndexSchema),
   },
 })
 
@@ -198,6 +234,8 @@ export interface BridgeRepository {
   deleteProjectLink(id: string): Promise<boolean>
   projectLinkRevision(): number
   bumpProjectLinkRevision(): Promise<number>
+  getConversationIndex(provider: ConversationProvider): ConversationIndex | undefined
+  putConversationIndex(index: ConversationIndex): Promise<void>
 }
 
 export class DomainBridgeRepository implements BridgeRepository {
@@ -271,6 +309,8 @@ export class DomainBridgeRepository implements BridgeRepository {
     const state = await this.domain.table('operation_state').update('state', (current) => ({ ...current, projectLinkRevision: (current.projectLinkRevision ?? 0) + 1 }))
     return state.projectLinkRevision!
   }
+  getConversationIndex(provider: ConversationProvider): ConversationIndex | undefined { return this.domain.table('conversation_index').get(storageKey('conversation', provider)) }
+  putConversationIndex(index: ConversationIndex): Promise<void> { return this.domain.table('conversation_index').put(storageKey('conversation', index.provider), index) }
 
   private async prune(): Promise<void> {
     const snapshots = [...this.domain.table('scan_snapshots').entries()]
@@ -293,6 +333,7 @@ export class MemoryBridgeRepository implements BridgeRepository {
   private runs = new Map<string, ImportRun>()
   private operationState: OperationState = { id: 'state', nextFence: 1, projectLinkRevision: 0 }
   private projectLinks = new Map<string, ProjectLink>()
+  private conversationIndexes = new Map<ConversationProvider, ConversationIndex>()
 
   latestSnapshot(): ScanSnapshot | undefined {
     return [...this.snapshots].sort((a, b) => b.revision - a.revision)[0]
@@ -347,4 +388,6 @@ export class MemoryBridgeRepository implements BridgeRepository {
   async deleteProjectLink(id: string): Promise<boolean> { return this.projectLinks.delete(id) }
   projectLinkRevision(): number { return this.operationState.projectLinkRevision ?? 0 }
   async bumpProjectLinkRevision(): Promise<number> { const next = (this.operationState.projectLinkRevision ?? 0) + 1; this.operationState = { ...this.operationState, projectLinkRevision: next }; return next }
+  getConversationIndex(provider: ConversationProvider): ConversationIndex | undefined { return this.conversationIndexes.get(provider) }
+  async putConversationIndex(index: ConversationIndex): Promise<void> { this.conversationIndexes.set(index.provider, index) }
 }
