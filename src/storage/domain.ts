@@ -33,10 +33,26 @@ const agentDefinitionSchema = z.object({
   unsupportedFields: z.array(z.string()),
 })
 
+const mcpServerIntentSchema = z.object({
+  serverName: z.string(),
+  transport: z.enum(['stdio', 'http', 'sse', 'unknown']),
+  origin: z.string().optional(),
+  enabled: z.boolean().optional(),
+})
+
+const pluginIntentSchema = z.object({
+  pluginKey: z.string(),
+  name: z.string(),
+  marketplace: z.string().optional(),
+  version: z.string().optional(),
+  enabled: z.boolean().optional(),
+  installed: z.boolean().optional(),
+})
+
 const artifactSchema = z.object({
   artifact: z.object({
     identity: z.object({
-      kind: z.enum(['instruction', 'skill', 'command', 'agent']),
+      kind: z.enum(['instruction', 'skill', 'command', 'agent', 'mcp-server', 'plugin-intent']),
       scope: z.enum(['user', 'project']),
       logicalName: z.string(),
       projectKey: z.string().optional(),
@@ -54,6 +70,8 @@ const artifactSchema = z.object({
     resources: z.array(resourceSchema),
     command: z.object({ name: z.string(), argumentHint: z.string().optional(), promptTemplate: z.string() }).optional(),
     agent: agentDefinitionSchema.optional(),
+    mcpServer: mcpServerIntentSchema.optional(),
+    pluginIntent: pluginIntentSchema.optional(),
   }),
   compatibility: z.object({
     level: z.enum(['native', 'adapted', 'archive-only', 'blocked']),
@@ -98,7 +116,7 @@ const importPlanSchema: z.ZodType<ImportPlan> = z.object({
   id: z.string(), createdAt: z.string(), scanId: z.string(), scanRevision: z.number().int(), projectLinkRevision: z.number().int(), targetRevision: z.string(),
   sourceEndpointIds: z.array(z.enum(['claude-code', 'codex', 'dsh'])), targetEnvironmentIds: z.array(z.string()),
   operations: z.array(z.object({
-    id: z.string(), artifactKey: z.string(), artifactIdentity: z.object({ kind: z.enum(['instruction', 'skill', 'command', 'agent']), scope: z.enum(['user', 'project']), logicalName: z.string(), projectKey: z.string().optional() }),
+    id: z.string(), artifactKey: z.string(), artifactIdentity: z.object({ kind: z.enum(['instruction', 'skill', 'command', 'agent', 'mcp-server', 'plugin-intent']), scope: z.enum(['user', 'project']), logicalName: z.string(), projectKey: z.string().optional() }),
     sourceEndpointId: z.enum(['claude-code', 'codex', 'dsh']), targetEnvironmentId: z.string(), targetKind: z.enum(['system-prompt', 'skill-provider', 'command-wrapper', 'agent-preset']).optional(),
     action: z.enum(['register', 'update', 'skip']), state: z.enum(['proposed', 'unchanged', 'conflict', 'blocked', 'skipped']),
     expectedSourceHash: z.string(), expectedTargetRevision: z.string(), beforeHash: z.string().optional(), afterHash: z.string(),
@@ -108,7 +126,7 @@ const importPlanSchema: z.ZodType<ImportPlan> = z.object({
 })
 
 const materializationSchema: z.ZodType<MaterializationRecord> = z.object({
-  id: z.string(), artifactKey: z.string(), artifactIdentity: z.object({ kind: z.enum(['instruction', 'skill', 'command', 'agent']), scope: z.enum(['user', 'project']), logicalName: z.string(), projectKey: z.string().optional() }),
+  id: z.string(), artifactKey: z.string(), artifactIdentity: z.object({ kind: z.enum(['instruction', 'skill', 'command', 'agent', 'mcp-server', 'plugin-intent']), scope: z.enum(['user', 'project']), logicalName: z.string(), projectKey: z.string().optional() }),
   sourceEndpointId: z.enum(['claude-code', 'codex', 'dsh']), environmentId: z.string(), targetKind: z.enum(['system-prompt', 'skill-provider', 'command-wrapper', 'agent-preset']),
   content: z.string(), contentHash: z.string(), command: z.object({ name: z.string(), argumentHint: z.string().optional(), promptTemplate: z.string() }).optional(), agent: agentDefinitionSchema.optional(), enabled: z.boolean(), createdAt: z.string(), updatedAt: z.string(), runId: z.string(),
 })

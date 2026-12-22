@@ -1,5 +1,5 @@
 export type EndpointKind = 'claude-code' | 'codex' | 'dsh'
-export type ArtifactKind = 'instruction' | 'skill' | 'command' | 'agent'
+export type ArtifactKind = 'instruction' | 'skill' | 'command' | 'agent' | 'mcp-server' | 'plugin-intent'
 export type ArtifactScope = 'user' | 'project'
 export type CompatibilityLevel = 'native' | 'adapted' | 'archive-only' | 'blocked'
 export type RiskLevel = 'low' | 'medium' | 'high' | 'forbidden'
@@ -40,6 +40,8 @@ export interface PortableArtifact {
     promptTemplate: string
   } | undefined
   agent?: PortableAgentDefinition | undefined
+  mcpServer?: PortableMcpServerIntent | undefined
+  pluginIntent?: PortablePluginIntent | undefined
 }
 
 export interface PortableAgentDefinition {
@@ -50,6 +52,22 @@ export interface PortableAgentDefinition {
   tools?: string[] | undefined
   disallowedTools?: string[] | undefined
   unsupportedFields: string[]
+}
+
+export interface PortableMcpServerIntent {
+  serverName: string
+  transport: 'stdio' | 'http' | 'sse' | 'unknown'
+  origin?: string | undefined
+  enabled?: boolean | undefined
+}
+
+export interface PortablePluginIntent {
+  pluginKey: string
+  name: string
+  marketplace?: string | undefined
+  version?: string | undefined
+  enabled?: boolean | undefined
+  installed?: boolean | undefined
 }
 
 export interface CompatibilityAssessment {

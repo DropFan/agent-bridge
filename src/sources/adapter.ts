@@ -1,6 +1,7 @@
 import { assessForDsh } from '../core/compatibility.js'
 import type { AssessedArtifact, EndpointKind } from '../shared/contracts.js'
 import { discoverRoots } from './discovery.js'
+import { discoverSourceIntents } from './intent-discovery.js'
 import { probeCli } from './probe.js'
 import { claudeRoots, codexRoots } from './roots.js'
 import type { SourceAdapter, SourceContext, SubprocessFacade } from './types.js'
@@ -16,11 +17,18 @@ export class FileSourceAdapter implements SourceAdapter {
     return probeCli(this.subprocess, this.id, this.command, process.cwd(), signal)
   }
 
-  discover(context: SourceContext) {
+  async discover(context: SourceContext) {
     const roots = this.id === 'claude-code'
       ? claudeRoots(context.homeDir, context.projectDir)
       : codexRoots(context.homeDir, context.projectDir)
-    return discoverRoots(roots, context.signal)
+    const [rootsResult, intentResult] = await Promise.all([
+      discoverRoots(roots, context.signal),
+      discoverSourceIntents(this.id, context),
+    ])
+    return {
+      artifacts: [...rootsResult.artifacts, ...intentResult.artifacts],
+      warnings: [...rootsResult.warnings, ...intentResult.warnings],
+    }
   }
 }
 

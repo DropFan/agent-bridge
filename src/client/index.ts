@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
       return h('main', { className: 'agent-bridge', 'aria-labelledby': 'agent-bridge-title' },
         h('header', { className: 'agent-bridge__header' },
           h('div', { className: 'agent-bridge__identity' },
-            h('div', { className: 'agent-bridge__title-row' }, h('h1', { id: 'agent-bridge-title', className: 'agent-bridge__title' }, copy.title), h('span', { className: 'agent-bridge__version' }, 'Phase 3C')),
+            h('div', { className: 'agent-bridge__title-row' }, h('h1', { id: 'agent-bridge-title', className: 'agent-bridge__title' }, copy.title), h('span', { className: 'agent-bridge__version' }, 'Phase 3D')),
             h('p', { className: 'agent-bridge__subtitle' }, copy.subtitle)),
           h('div', { className: 'agent-bridge__actions' },
             h('select', { className: 'agent-bridge__button', value: selectedWorkspaceId, onChange: (event: any) => { setSelectedWorkspaceId(event.target.value); setProjectSnapshot(undefined) }, 'aria-label': 'DSH Workspace' },
@@ -177,7 +177,8 @@ window.__ModuleLoader__.load({
 
     function renderOverview(h: any, copy: Copy, snapshot: any): unknown {
       const portable = snapshot.artifacts.filter((item: any) => item.compatibility.level === 'native' || item.compatibility.level === 'adapted').length
-      const blocked = snapshot.artifacts.length - portable
+      const archiveOnly = snapshot.artifacts.filter((item: any) => item.compatibility.level === 'archive-only').length
+      const blocked = snapshot.artifacts.filter((item: any) => item.compatibility.level === 'blocked').length
       return h('div', null,
         sectionHead(h, copy.endpoints, copy.endpointsHint, `${snapshot.endpoints.length}`),
         table(h, [copy.source, copy.result], snapshot.endpoints.map((item: any) => [
@@ -186,7 +187,7 @@ window.__ModuleLoader__.load({
         ])),
         h('div', { style: { height: 28 } }),
         sectionHead(h, copy.inventory, copy.inventoryHint, `${snapshot.artifacts.length}`),
-        summary(h, [[snapshot.artifacts.length, copy.operations], [portable, copy.proposed], [blocked, copy.blockers]]),
+        summary(h, [[snapshot.artifacts.length, copy.operations], [portable, copy.proposed], [archiveOnly, displayValue(copy, 'archive-only')], [blocked, copy.blockers]]),
         table(h, [copy.source, copy.category, copy.target, copy.compatibility], snapshot.artifacts.map((item: any) => [
           h('span', { className: 'agent-bridge__source' }, endpointLabel(item.artifact.source.endpointId)),
           h('span', null, h('span', { className: 'agent-bridge__source' }, item.artifact.identity.logicalName), h('span', { className: 'agent-bridge__secondary' }, ` · ${displayValue(copy, item.artifact.identity.kind)}`)),
@@ -261,7 +262,7 @@ window.__ModuleLoader__.load({
       const map: Record<string, [string, string]> = {
         available: ['Available', '可用'], missing: ['Not installed', '未安装'], unsupported: ['Unsupported', '不支持'], error: ['Error', '错误'], success: ['Completed', '已完成'], partial: ['Partial', '部分完成'],
         completed: ['Completed', '已完成'], failed: ['Failed', '失败'], interrupted: ['Interrupted', '已中断'], 'rolled-back': ['Rolled back', '已回滚'], 'rollback-failed': ['Rollback failed', '回滚失败'],
-        instruction: ['Instruction', '项目指令'], skill: ['Skill', '技能'], command: ['Prompt command', '提示命令'], agent: ['Agent definition', 'Agent 定义'],
+        instruction: ['Instruction', '项目指令'], skill: ['Skill', '技能'], command: ['Prompt command', '提示命令'], agent: ['Agent definition', 'Agent 定义'], 'mcp-server': ['MCP server intent', 'MCP 服务意图'], 'plugin-intent': ['Plugin intent', '插件安装意图'],
         'system-prompt': ['System prompt', '系统提示词'], 'skill-provider': ['Skill provider', '技能提供方'], 'command-wrapper': ['Prompt command', '提示命令'], 'agent-preset': ['Agent preset', 'Agent 预设'], none: ['No target', '无目标'],
         native: ['Native', '原生支持'], adapted: ['Adapted', '需转换'], blocked: ['Blocked', '已阻塞'], 'archive-only': ['Archive only', '仅归档'],
         proposed: ['Ready to import', '可导入'], unchanged: ['No changes', '无变化'], conflict: ['Needs resolution', '需解决冲突'], skipped: ['Skipped', '已跳过'],
@@ -288,6 +289,7 @@ window.__ModuleLoader__.load({
         'duplicate-agent-name': ['Multiple source agents would register the same name', '多个来源 Agent 会注册同一个名称，请先消歧'],
         'target-preset-owned-externally': ['The target agent preset ID is owned outside Agent Bridge', '目标 Agent 预设 ID 已被 Agent Bridge 之外的内容占用'],
         'unsafe-or-unsupported-agent': ['Agent definition is unsafe or unsupported', 'Agent 定义含不安全或不受支持的行为'],
+        'archive-only-no-dsh-write': ['Archived for reference only; no DSH write and no automatic action', '仅归档参考；不会写入 DSH 或自动执行'],
         'target-observation-incomplete': ['DSH target state is incomplete', 'DSH 目标状态不完整'],
         'managed-target-unavailable': ['A managed DSH environment is missing or unhealthy', '受管 DSH 环境缺失或状态异常'],
         'target-environment-owned-externally': ['The target environment ID is owned outside Agent Bridge', '目标环境 ID 已被 Agent Bridge 之外的插件占用'],

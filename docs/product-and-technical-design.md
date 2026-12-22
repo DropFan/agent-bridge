@@ -721,11 +721,12 @@ Phase 3C 实现状态（2026-12-22）：已完成 Claude Code `~/.claude/agents/
 
 后续范围：
 
-- 无秘密 MCP 定义和 Plugin 安装意图；
 - 对话元数据索引、搜索和官方 Markdown 导出；
 - 导入 lineage 和重复检测。
 
 验收：高风险能力不会因迁移自动启用；对话区分原生会话和导入副本；正文索引默认关闭。
+
+Phase 3D 实现状态（2026-12-22）：已完成 Claude Code 与 Codex 的无秘密 MCP 定义、插件安装意图只读发现与安全投影。Claude 读取 `~/.claude.json`、项目 `.mcp.json`、`~/.claude/plugins/installed_plugins.json` 与 settings 的 `enabledPlugins`；Codex 读取 `~/.codex/config.toml` 与项目 `.codex/config.toml` 的 `mcp_servers` 与 `plugins` 段。仅保留 MCP 服务名、传输类型、URL origin、启用状态，以及插件标识、marketplace、版本、启用/安装状态；不保留环境变量、headers、命令参数、完整 URL、凭据、安装路径或 Git 元数据。此类项在兼容性评估中为 `archive-only`，计划中保持 skipped，不产生 DSH 写入，也不会被目标状态不完整误阻塞。目标端连接、授权、安装和启用不在本阶段自动执行。
 
 ### Phase 4：DSH 导出与受控自动化
 
@@ -742,7 +743,7 @@ Phase 3C 实现状态（2026-12-22）：已完成 Claude Code `~/.claude/agents/
 
 ### 14.1 已核实事实
 
-- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B 与 Phase 3C，并以 DSH `0.3.0-rc.4` 对齐依赖；Phase 3C 与技能验证加固的自动测试通过，真机重启后的 Agent preset 验收仍待执行。
+- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B、Phase 3C 与 Phase 3D 的无秘密 MCP/Plugin 意图归档，并以 DSH `0.3.0-rc.4` 对齐依赖；Phase 3C 与技能验证加固的自动测试通过，真机重启后的 Agent preset 验收仍待执行。
 - 当前仓库采用 TypeScript 单 package、Vitest、tsdown 和 Zod，并包含 Host/Client bundle、Remote contract、storage domain 与自动测试。
 - DSH 当前提供 `settings.section`、`storageDomain`、`subprocess`、`systemPrompt`、`skills`、`agentPresets`、`commands`、`subagents` 和安全 settings view 等契约，具体见第 4 节。
 - DSH 插件 UI 应使用 locale 和 theme tokens，不依赖私有 Client UI 包。
@@ -755,7 +756,7 @@ Phase 3C 实现状态（2026-12-22）：已完成 Claude Code `~/.claude/agents/
 3. 中间模型保持 vendor-neutral，DSH 是当前 managed target，未来可成为导出 source。
 4. 导入内容默认进入来源独立的 DSH environment/preset，不污染全局默认 Agent。
 5. 第一版不自动合并 Claude 和 Codex 来源。
-6. 当前发现范围包括 Instructions、项目规则、Skills、静态 Prompt Commands 与 Agent Definitions；来源端始终只读。
+6. 当前发现范围包括 Instructions、项目规则、Skills、静态 Prompt Commands、Agent Definitions，以及仅归档的无秘密 MCP/Plugin 意图；来源端始终只读。
 7. 所有 DSH runtime 变更必须来自未过期的不可变计划，并经用户明确确认。
 8. 端点只读不等于零落盘：允许保存脱敏的插件派生数据。
 9. 带 scripts 的 Skill 是 High；扫描不执行，导入不自动赋予执行信任。

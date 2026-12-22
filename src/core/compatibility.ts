@@ -69,6 +69,31 @@ export function assessForDsh(artifact: PortableArtifact): CompatibilityAssessmen
     }
   }
 
+  if (artifact.identity.kind === 'mcp-server' || artifact.identity.kind === 'plugin-intent') {
+    const isMcp = artifact.identity.kind === 'mcp-server'
+    const valid = isMcp ? artifact.mcpServer !== undefined : artifact.pluginIntent !== undefined
+    if (!valid) {
+      return {
+        level: 'blocked',
+        risk: 'high',
+        summary: '仅归档意图缺少安全投影，无法保留。',
+        losses: [],
+        blockers: [isMcp ? 'unsupported-mcp-intent-format' : 'unsupported-plugin-intent-format'],
+      }
+    }
+    return {
+      level: 'archive-only',
+      risk: 'medium',
+      summary: isMcp
+        ? '仅归档 MCP Server 意图；不会连接服务器、迁移凭证或写入 DSH。'
+        : '仅归档插件安装意图；不会安装、启用或执行来源插件。',
+      losses: isMcp
+        ? ['签发凭证、环境变量、headers、命令参数和完整 URL 不会迁移；目标端必须重新配置并授权。']
+        : ['插件文件、脚本、Hook、MCP 子配置和凭证不会迁移；目标端必须重新获取并确认。'],
+      blockers: [],
+    }
+  }
+
   const scripts = artifact.resources.filter((resource) => resource.kind === 'script')
   return {
     level: scripts.length > 0 ? 'adapted' : 'native',

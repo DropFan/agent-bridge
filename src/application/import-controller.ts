@@ -178,7 +178,7 @@ export class ImportController {
         verifyState: enabled ? 'verified' : 'disabled',
         lastRunId: sorted[0]?.runId,
         artifacts: sorted.map((item) => ({
-          id: item.id, logicalName: item.artifactIdentity.logicalName, kind: item.artifactIdentity.kind,
+          id: item.id, logicalName: item.artifactIdentity.logicalName, kind: materializedKind(item.targetKind),
           targetKind: item.targetKind, sourceEndpointId: item.sourceEndpointId, contentHash: item.contentHash,
           enabled: item.enabled, updatedAt: item.updatedAt, runId: item.runId,
         })),
@@ -197,6 +197,13 @@ export class ImportController {
 
 function projectCwd(snapshot: ScanSnapshot | undefined): string | undefined {
   return snapshot?.artifacts.find(({ artifact }) => artifact.identity.scope === 'project')?.artifact.identity.projectKey
+}
+
+function materializedKind(targetKind: MaterializationRecord['targetKind']): EnvironmentView['artifacts'][number]['kind'] {
+  if (targetKind === 'system-prompt') return 'instruction'
+  if (targetKind === 'skill-provider') return 'skill'
+  if (targetKind === 'command-wrapper') return 'command'
+  return 'agent'
 }
 
 function validateExecuteRequest(request: ExecuteImportPlanRequest): void {

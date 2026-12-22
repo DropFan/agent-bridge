@@ -88,6 +88,24 @@ function compareArtifact(
   const targetEnvironment = target.artifacts.find((candidate) => candidate.kind === 'environment' && candidate.logicalName === targetEnvironmentId)
   const baseline = baselines.get(artifactKey)
   const compatibility = assessForDsh(artifact)
+  if (compatibility.level === 'archive-only') {
+    return {
+      id: randomUUID(),
+      artifactKey,
+      artifactIdentity: artifact.identity,
+      sourceEndpointId: artifact.source.endpointId,
+      targetEnvironmentId: `archive-${artifact.source.endpointId}`,
+      action: 'skip',
+      state: 'skipped',
+      expectedSourceHash: artifact.contentHash,
+      expectedTargetRevision: target.revision,
+      afterHash: artifact.contentHash,
+      risk: compatibility.risk,
+      compatibility,
+      approvalRequired: false,
+      reasons: [...new Set(['archive-only-no-dsh-write', ...compatibility.blockers])],
+    }
+  }
   const hasScripts = artifact.resources.some((resource) => resource.kind === 'script')
   const reasons: string[] = []
 

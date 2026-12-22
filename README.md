@@ -8,6 +8,8 @@ Agent Bridge 是面向 DeepSeek Harness（DSH）的 Agent 环境迁移与兼容�
 
 Phase 3C Agent Definitions 已实现：在 ProjectLink 与静态 Prompt Commands 之上，增加 Claude Code `agents/*.md` 与 Codex `agents/*.toml` 的只读发现、安全语义筛选、不可变计划，并映射为 DSH agent preset。只迁移名称、描述、系统提示词、仅作元数据记录的模型偏好和经过收窄的工具策略；来源 prompt 作为独立的系统提示 section 注册，不进行模板插值。未声明工具时默认只读（read、read_image、glob、grep）；带参数的 Bash 等工具模式、未知工具和非成对工具组均不会授予。Hooks、permissionMode、sandbox/approval/provider/features、MCP、skills 等未支持的字段会阻塞该定义，不执行来源 Hook 或脚本，也不注册外部执行 provider。
 
+Phase 3D 增量已实现：只读发现 Claude Code、Codex 的无秘密 MCP 定义与插件安装意图，并严格投影为安全元数据（MCP 服务名、传输类型、URL origin、启用状态；插件标识、marketplace、版本和启用/安装状态）。配置中的环境变量、headers、命令参数、完整 URL、凭据与安装路径不会进入归档或界面。此类内容标记为 `archive-only`，不会生成 DSH 写入、不会自动连接或安装；目标端授权、安装与启用必须在 DSH 本地由用户确认。
+
 当前版本只 materialize Agent Bridge 自己管理的 Instructions、无脚本 Skills、静态 Prompt Commands 与安全 Agent Definitions；不会修改 Claude Code、Codex 或项目文件，不传播删除，也不会自动处理 High/Forbidden 类别。模型偏好不会自动应用为 DSH 默认模型。
 
 当前以 DSH `0.3.0-rc.4` 构建：Host 插件和 Settings 页面此前已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖；受管 Skills 通过 preset scope 的内容目录验证生效 provider，同名遮蔽或环境内重名会显式报告而不是静默 first-wins。Agent Definitions 的注册、verify、启停、冷启动重建、重名与外部 preset ID 冲突由自动测试覆盖。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交、重启后 agent preset 选择器展示与执行仍保留为人工验收项。
@@ -25,7 +27,7 @@ Codex ───────┘
 - 用户级和项目级 Instructions
 - `AGENTS.md` / `CLAUDE.md`
 - Skills 及其静态 references、assets 和 scripts
-- 静态 Prompt Commands 与安全 Agent Definitions；后续阶段扩展无秘密 MCP 定义和插件安装意图
+- 静态 Prompt Commands、安全 Agent Definitions，以及仅归档的无秘密 MCP 定义和插件安装意图
 - 项目关联信息
 - 后续阶段的历史对话只读索引和经审批的记忆候选
 
@@ -56,7 +58,7 @@ Codex ───────┘
 1. 只读发现 Claude Code/Codex 数据并评估 DSH 兼容性。
 2. 为 Instructions、项目规则、Skills、静态 Prompt Commands 和 Agent Definitions 生成不可变 DSH 导入计划。
 3. 将获批内容安全导入独立 DSH 环境，并完成验证和回滚闭环。
-4. 扩展无秘密 MCP/Plugin 意图和对话索引。
+4. 已实现无秘密 MCP/Plugin 意图归档；继续扩展对话索引。
 5. 支持从 DSH 导出到其他 Harness、记忆候选和受控自动化。
 
 ## 开发验证

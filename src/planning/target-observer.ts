@@ -148,7 +148,7 @@ export async function observeDshTarget(
     if (shadowedRecordIds.has(record.id)) continue
     artifacts.push({
       key: `${record.environmentId}:${identityKey(record.artifactIdentity)}`,
-      kind: record.artifactIdentity.kind,
+      kind: record.targetKind === 'agent-preset' ? 'agent' : record.targetKind === 'system-prompt' ? 'instruction' : record.targetKind === 'command-wrapper' ? 'command' : 'skill',
       logicalName: record.artifactIdentity.logicalName,
       contentHash: record.contentHash,
       ownership: 'bridge-managed',
