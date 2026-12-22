@@ -153,8 +153,8 @@ function dshEndpointStatus(): EndpointStatus {
   return {
     id: 'dsh',
     state: 'available',
-    version: '0.2.2-rc.1',
-    capabilities: ['storage-domain', 'system-prompt', 'skills', 'agent-presets'],
+    version: '0.3.0-rc.4',
+    capabilities: ['storage-domain', 'system-prompt', 'skills', 'commands', 'agent-presets'],
   }
 }
 
