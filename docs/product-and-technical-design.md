@@ -721,7 +721,7 @@ Phase 3C 实现状态（2026-12-22）：已完成 Claude Code `~/.claude/agents/
 
 后续范围：
 
-- 跨 provider 的只读会话元数据接入、会话搜索与正文索引（正文索引默认关闭）；
+- 会话搜索与正文索引（正文索引默认关闭），以及更多来源会话的稳定元数据契约；
 - 导入 lineage 和跨来源重复检测；
 - 更完整的来源会话导出能力与稳定契约。
 
@@ -729,7 +729,9 @@ Phase 3C 实现状态（2026-12-22）：已完成 Claude Code `~/.claude/agents/
 
 Phase 3D 实现状态（2026-12-22）：已完成 Claude Code 与 Codex 的无秘密 MCP 定义、插件安装意图只读发现与安全投影。Claude 读取 `~/.claude.json`、项目 `.mcp.json`、`~/.claude/plugins/installed_plugins.json` 与 settings 的 `enabledPlugins`；Codex 读取 `~/.codex/config.toml` 与项目 `.codex/config.toml` 的 `mcp_servers` 与 `plugins` 段。仅保留 MCP 服务名、传输类型、URL origin、启用状态，以及插件标识、marketplace、版本、启用/安装状态；不保留环境变量、headers、命令参数、完整 URL、凭据、安装路径或 Git 元数据。此类项在兼容性评估中为 `archive-only`，计划中保持 skipped，不产生 DSH 写入，也不会被目标状态不完整误阻塞。目标端连接、授权、安装和启用不在本阶段自动执行。
 
-Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数据索引与按需 Markdown 导出。Host 通过可选的公开 `sessionQuery` 能力调用 `listSessions`、`readTitleSnapshots` 与 detached `readSession`，不加入硬依赖，也不访问内部 JSONL/SQLite；索引只保存会话 ID、标题及标题来源/更新时间、创建时间、cwd、origin、delegationDepth、agentPreset、live/persisted、isSeeded、formatStatus 与 lineage/重复候选信息。lineage 仅依据公开 parentSession 与 isSeeded 字段构建，并对 fork 父级缺失、父会话不在索引、循环等情况显式标记 incomplete；普通 fork 可省略 parentSession，因此不声称完整谱系。重复候选仅是按可见元数据分组提示，不表示会话内容相同，也不进行跨 provider 合并。导出只接受已索引会话 ID，先 detached readSession 校验身份，再用本地 MIT 归属的派生 Markdown formatter 渲染可见用户/助手/工具内容（行为对齐 `@deepseek-ai/dsh-session-log-export`，不新增运行时依赖），不使用会 flush live session 的 ZIP 导出；不保存正文、不写入或激活会话。当前 provider 范围为 DSH；Claude Code/Codex 尚无安全的批量官方只读导出接口，不解析其内部存储，也不调用 resume/fork/rename/tag。
+Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数据索引与按需 Markdown 导出。Host 通过可选的公开 `sessionQuery` 能力调用 `listSessions`、`readTitleSnapshots` 与 detached `readSession`，不加入硬依赖，也不访问内部 JSONL/SQLite；索引只保存会话 ID、标题及标题来源/更新时间、创建时间、cwd、origin、delegationDepth、agentPreset、live/persisted、isSeeded、formatStatus 与 lineage/重复候选信息。lineage 仅依据公开 parentSession 与 isSeeded 字段构建，并对 fork 父级缺失、父会话不在索引、循环等情况显式标记 incomplete；普通 fork 可省略 parentSession，因此不声称完整谱系。重复候选仅是按可见元数据分组提示，不表示会话内容相同，也不进行跨 provider 合并。导出只接受已索引会话 ID，先 detached readSession 校验身份，再用本地 MIT 归属的派生 Markdown formatter 渲染可见用户/助手/工具内容（行为对齐 `@deepseek-ai/dsh-session-log-export`，不新增运行时依赖），不使用会 flush live session 的 ZIP 导出；不保存正文、不写入或激活会话。Claude Code/Codex 尚无安全的批量官方只读导出接口，因此导出仍仅支持 DSH，不调用 resume/fork/rename/tag。
+
+会话多来源补充（2026-12-23）：Conversations 索引扩展为 `dsh`、`claude-code`、`codex` 三个独立 provider，存储 schema、Host/Client Remote 和 UI 按 provider 分区展示，刷新失败时保留上次索引并标记 `refresh-failed`。Claude Code 仅扫描 `~/.claude/projects/<encoded>/` 顶层项目的顶层 `.jsonl`（不递归 subagent），优先读取 `.session_cache.json` 的 `rename_name`/`summary`/时间元数据；缺少标题或时间时通过 `readSafeRegularFileSlice` 读取有界头 64KiB/尾 256KiB 窗口，提取 cwd、最早时间、sessionId 与最后 `ai-title.aiTitle`，标题优先级为 `rename_name`（user）→`summary`（provider）→`aiTitle`（provider）。只保存安全投影元数据，不保存首条用户正文等字段；Claude 无官方会话级 lineage，显式标记 `lineage-unavailable`，最多保留 5000 条。Codex 通过 `node:child_process` 启动官方 `codex app-server`，初始化后分页调用 `thread/list`（`useStateDbOnly: true`、`updated_at` 降序、显式包含全部 sourceKinds），只投影白名单字段（id、sessionId、forkedFromId、parentThreadId、name、时间、cwd、状态、source、ephemeral 等），不保存 preview/path/extra/environments/gitInfo/turns，不读取 SQLite/rollout；子进程有 45 秒超时、16MiB stdout 上限、50 页/5000 条上限和 AbortSignal 清理。Host 通过 `subprocess.resolveExecutable` 解析 Codex 可执行文件。进入 Conversations 标签页时自动刷新一次，手动刷新按钮保留；只有 DSH 行支持导出。客户端提供来源筛选、标题/会话 ID/路径/Agent 关键词搜索、状态筛选（有标题、无标题、运行中、子代理、重复候选）以及每个来源 25 条的增量加载。
 
 技术债加固（2026-12-23）：来源文件读取统一通过 O_NOFOLLOW 打开、有界读取和读取前后 realpath/fstat 稳定性复核，检测读取期间的文件替换（`file-changed-during-read`）；scan snapshot 在 Domain/Memory 仓库写入时按最近 10 份或 30 天清理并始终保留最新快照，activity 清理超过 90 天的记录；Claude Code/Codex 的用户/项目目录和版本输出契约已加入自动测试。当前开发机探测版本为 Claude Code 2.1.357、Codex CLI 0.179.0（macOS arm64）；这不是对未来版本的全量保证，后续上游变化仍需复核。
 
@@ -748,7 +750,7 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 
 ### 14.1 已核实事实
 
-- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B、Phase 3C、Phase 3D 的无秘密 MCP/Plugin 意图归档与 Phase 3E 的 DSH Conversations 只读索引/派生 Markdown 导出，并以 DSH `0.3.0-rc.4` 对齐依赖；相关自动测试通过，真机重启后的 Agent preset 与真实会话 Conversations 验收仍待执行。
+- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B、Phase 3C、Phase 3D 的无秘密 MCP/Plugin 意图归档与 Phase 3E 的 DSH/Claude Code/Codex 会话只读元数据索引和 DSH 派生 Markdown 导出，并以 DSH `0.3.0-rc.4` 对齐依赖；相关自动测试通过，真机重启后的 Agent preset 与真实会话 Conversations 验收仍待执行。
 - 当前仓库采用 TypeScript 单 package、Vitest、tsdown 和 Zod，并包含 Host/Client bundle、Remote contract、storage domain 与自动测试。
 - DSH 当前提供 `settings.section`、`storageDomain`、`subprocess`、`systemPrompt`、`skills`、`agentPresets`、`commands`、`subagents` 和安全 settings view 等契约，具体见第 4 节。
 - DSH 插件 UI 应使用 locale 和 theme tokens，不依赖私有 Client UI 包。
@@ -772,7 +774,7 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 - Claude Code/Codex 上游新版本的目录布局/版本输出变化需要持续复核；当前契约测试锁定已观察布局，不能替代完整版本矩阵。
 - Skills references/assets 作为 DSH resource base 的完整安全寻址方式。
 - Agent definitions 的后续扩展：更多来源工具映射、来源版本矩阵，以及工具/feature 字段的安全等价语义。
-- Claude Code/Codex 可安全批量调用的会话元数据与官方 Markdown 导出接口。
+- Claude Code/Codex 可安全批量调用的官方 Markdown 导出接口，以及其会话元数据格式跨版本兼容性。
 - 未来 DSH → 目标 Harness 的公开写入能力。
 
 ## 15. 后续产品决定
@@ -784,5 +786,5 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 3. storage 清除入口、卸载删除行为和跨表事务补偿策略（自动保留期清理已实现）。
 4. 是否允许用户将 imported environment 明确提升为全局贡献；默认仍保持来源隔离。
 5. Skills references/assets 的完整 resource base；scripts 继续保持不可执行。
-6. Conversations 正文索引方式；默认关闭，当前已交付 DSH 元数据索引与派生 Markdown 导出。
+6. Conversations 正文索引方式；默认关闭，当前已交付 DSH、Claude Code、Codex 元数据索引与 DSH 派生 Markdown 导出。
 7. “低成本切换”的市场表述继续采用有限承诺，不暗示平台专属数据无损迁移。
