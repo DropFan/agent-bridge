@@ -6,6 +6,7 @@ import type { ImportRun, MaterializationRecord, OperationState } from '../materi
 import { sha256 } from '../shared/hash.js'
 import type { ProjectLink } from '../projects/contracts.js'
 import type { ConversationIndex, ConversationProvider } from '../conversations/contracts.js'
+import { staleActivityIds, staleSnapshotIds } from './retention.js'
 
 const endpointStatusSchema = z.object({
   id: z.enum(['claude-code', 'codex', 'dsh']),
@@ -263,6 +264,7 @@ export class DomainBridgeRepository implements BridgeRepository {
 
   async saveActivity(activity: ActivityRecord): Promise<void> {
     await this.domain.table('activities').put(activity.id, activity)
+    await this.prune().catch(() => undefined)
   }
 
   async saveImportPlan(plan: ImportPlan): Promise<void> {
@@ -313,10 +315,17 @@ export class DomainBridgeRepository implements BridgeRepository {
   putConversationIndex(index: ConversationIndex): Promise<void> { return this.domain.table('conversation_index').put(storageKey('conversation', index.provider), index) }
 
   private async prune(): Promise<void> {
-    const snapshots = [...this.domain.table('scan_snapshots').entries()]
-      .sort(([, a], [, b]) => b.completedAt.localeCompare(a.completedAt))
-    const stale = snapshots.slice(10).map(([key]) => key)
-    if (stale.length > 0) await this.domain.table('scan_snapshots').deleteMany(stale)
+    const now = Date.now()
+    const staleSnapshots = staleSnapshotIds(
+      [...this.domain.table('scan_snapshots').entries()].map(([, value]) => value),
+      now,
+    )
+    if (staleSnapshots.length > 0) await this.domain.table('scan_snapshots').deleteMany(staleSnapshots)
+    const staleActivities = staleActivityIds(
+      [...this.domain.table('activities').entries()].map(([, value]) => value),
+      now,
+    )
+    if (staleActivities.length > 0) await this.domain.table('activities').deleteMany(staleActivities)
   }
 }
 
@@ -345,11 +354,13 @@ export class MemoryBridgeRepository implements BridgeRepository {
 
   async saveSnapshot(snapshot: ScanSnapshot, activity: ActivityRecord): Promise<void> {
     this.activities = [activity, ...this.activities.filter((item) => item.id !== activity.id)]
-    this.snapshots = [snapshot, ...this.snapshots.filter((item) => item.id !== snapshot.id)].slice(0, 10)
+    this.snapshots = [snapshot, ...this.snapshots.filter((item) => item.id !== snapshot.id)]
+    this.prune()
   }
 
   async saveActivity(activity: ActivityRecord): Promise<void> {
     this.activities = [activity, ...this.activities.filter((item) => item.id !== activity.id)]
+    this.prune()
   }
 
   async saveImportPlan(plan: ImportPlan): Promise<void> {
@@ -390,4 +401,11 @@ export class MemoryBridgeRepository implements BridgeRepository {
   async bumpProjectLinkRevision(): Promise<number> { const next = (this.operationState.projectLinkRevision ?? 0) + 1; this.operationState = { ...this.operationState, projectLinkRevision: next }; return next }
   getConversationIndex(provider: ConversationProvider): ConversationIndex | undefined { return this.conversationIndexes.get(provider) }
   async putConversationIndex(index: ConversationIndex): Promise<void> { this.conversationIndexes.set(index.provider, index) }
+
+  private prune(now = Date.now()): void {
+    const staleSnapshots = new Set(staleSnapshotIds(this.snapshots, now))
+    this.snapshots = this.snapshots.filter((snapshot) => !staleSnapshots.has(snapshot.id))
+    const staleActivities = new Set(staleActivityIds(this.activities, now))
+    this.activities = this.activities.filter((activity) => !staleActivities.has(activity.id))
+  }
 }
