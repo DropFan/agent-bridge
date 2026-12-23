@@ -1,8 +1,8 @@
 import path from 'node:path'
-import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
+import { lstat, readdir, realpath } from 'node:fs/promises'
 import { normalizeMarkdown } from '../core/normalize.js'
 import { containsLikelySecret } from '../security/redact.js'
-import { assertSafeRegularFile } from '../security/path-policy.js'
+import { readSafeRegularFile } from '../security/path-policy.js'
 import { sha256 } from '../shared/hash.js'
 import { parseAgentFile } from './agent-files.js'
 import type {
@@ -85,12 +85,12 @@ async function readAgents(root: DiscoveryRoot, agentRoot: string, signal?: Abort
     if (!entry.isFile() || !entry.name.endsWith(extension)) continue
     const agentFile = path.join(agentRoot, entry.name)
     try {
-      const safe = await assertSafeRegularFile(agentRoot, agentFile, MAX_INSTRUCTION_BYTES)
+      const safe = await readSafeRegularFile(agentRoot, agentFile, MAX_INSTRUCTION_BYTES)
       if (safe.executable) {
         warnings.push(warning(root.endpointId, agentFile, 'executable-agent-blocked', '可执行 Agent 文件已阻塞。'))
         continue
       }
-      const raw = await readFile(safe.realPath, 'utf8')
+      const raw = safe.content.toString('utf8')
       if (containsLikelySecret(raw)) {
         warnings.push(warning(root.endpointId, agentFile, 'sensitive-content', 'Agent 定义疑似包含秘密，已跳过。'))
         continue
@@ -129,8 +129,8 @@ async function readInstruction(root: DiscoveryRoot, candidate: string): Promise<
   warning?: ScanWarning
 }> {
   try {
-    const safe = await assertSafeRegularFile(root.root, candidate, MAX_INSTRUCTION_BYTES)
-    const raw = await readFile(safe.realPath, 'utf8')
+    const safe = await readSafeRegularFile(root.root, candidate, MAX_INSTRUCTION_BYTES)
+    const raw = safe.content.toString('utf8')
     if (containsLikelySecret(raw)) {
       return { warning: warning(root.endpointId, candidate, 'sensitive-content', '指令文件疑似包含秘密，已跳过。') }
     }
@@ -180,12 +180,12 @@ async function readCommands(root: DiscoveryRoot, commandRoot: string, signal?: A
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue
     const commandFile = path.join(commandRoot, entry.name)
     try {
-      const safe = await assertSafeRegularFile(commandRoot, commandFile, MAX_INSTRUCTION_BYTES)
+      const safe = await readSafeRegularFile(commandRoot, commandFile, MAX_INSTRUCTION_BYTES)
       if (safe.executable) {
         warnings.push(warning(root.endpointId, commandFile, 'executable-command-blocked', '可执行 Command 文件已阻塞。'))
         continue
       }
-      const raw = await readFile(safe.realPath, 'utf8')
+      const raw = safe.content.toString('utf8')
       if (containsLikelySecret(raw)) {
         warnings.push(warning(root.endpointId, commandFile, 'sensitive-content', 'Command 疑似包含秘密，已跳过。'))
         continue
@@ -249,8 +249,8 @@ async function readSkills(root: DiscoveryRoot, skillRoot: string, signal?: Abort
     if (!skillFile) continue
 
     try {
-      const safe = await assertSafeRegularFile(skillRoot, skillFile, MAX_SKILL_FILE_BYTES)
-      const raw = await readFile(safe.realPath, 'utf8')
+      const safe = await readSafeRegularFile(skillRoot, skillFile, MAX_SKILL_FILE_BYTES)
+      const raw = safe.content.toString('utf8')
       if (containsLikelySecret(raw)) {
         warnings.push(warning(root.endpointId, skillFile, 'sensitive-content', 'Skill 正文疑似包含秘密，已跳过。'))
         continue
@@ -337,13 +337,12 @@ async function walkResourceDirectory(
     }
     if (!entry.isFile()) continue
     try {
-      const safe = await assertSafeRegularFile(allowedRoot, candidate, MAX_RESOURCE_BYTES)
-      const bytes = await readFile(safe.realPath)
+      const safe = await readSafeRegularFile(allowedRoot, candidate, MAX_RESOURCE_BYTES)
       resources.push({
         relativePath: path.relative(allowedRoot, candidate),
         kind: kind === 'scripts' ? 'script' : kind === 'assets' ? 'asset' : 'reference',
-        bytes: safe.bytes,
-        contentHash: sha256(bytes),
+        bytes: safe.content.byteLength,
+        contentHash: sha256(safe.content),
         executable: safe.executable,
       })
     } catch (error) {

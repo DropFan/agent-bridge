@@ -1,6 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { assertSafeRegularFile } from '../security/path-policy.js'
+import { readSafeRegularFile } from '../security/path-policy.js'
 import type {
   ArtifactScope,
   EndpointKind,
@@ -345,8 +344,7 @@ async function readJsonConfig(file: string, root: string, intentContext: IntentC
 async function readConfig(file: string, root: string, intentContext: IntentContext): Promise<string | undefined> {
   intentContext.signal?.throwIfAborted()
   try {
-    const { realPath } = await assertSafeRegularFile(root, file, MAX_INTENT_CONFIG_BYTES)
-    const content = await readFile(realPath, 'utf8')
+    const content = (await readSafeRegularFile(root, file, MAX_INTENT_CONFIG_BYTES)).content.toString('utf8')
     intentContext.signal?.throwIfAborted()
     return content
   } catch (error) {
