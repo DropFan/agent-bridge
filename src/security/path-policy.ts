@@ -28,6 +28,12 @@ export interface SafeFileRead extends SafeFileMetadata {
   content: Buffer
 }
 
+export interface SafeFileSlice extends SafeFileMetadata {
+  content: Buffer
+  mtimeMs: number
+  birthtimeMs: number
+}
+
 export async function assertSafeRegularFile(
   root: string,
   candidate: string,
@@ -58,6 +64,36 @@ export async function readSafeRegularFile(
       throw new Error('file-changed-during-read')
     }
     return { ...stableMetadata(final, opened.realPath), bytes: content.byteLength, content }
+  } finally {
+    await opened.handle.close()
+  }
+}
+
+export async function readSafeRegularFileSlice(
+  root: string,
+  candidate: string,
+  options: { from: 'start' | 'end'; maxBytes: number },
+): Promise<SafeFileSlice> {
+  if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) throw new Error('invalid-read-size')
+  const opened = await openSafeRegularFile(root, candidate, Number.MAX_SAFE_INTEGER)
+  try {
+    await assertStablePath(root, candidate, opened.realRoot, opened.realPath, opened.stat)
+    const offset = options.from === 'end' ? Math.max(0, opened.stat.size - options.maxBytes) : 0
+    const length = Math.min(options.maxBytes, opened.stat.size - offset)
+    const content = Buffer.alloc(length)
+    let total = 0
+    while (total < length) {
+      const { bytesRead } = await opened.handle.read(content, total, length - total, offset + total)
+      if (bytesRead === 0) break
+      total += bytesRead
+    }
+    await assertStablePath(root, candidate, opened.realRoot, opened.realPath, opened.stat)
+    return {
+      ...stableMetadata(opened.stat, opened.realPath),
+      content: content.subarray(0, total),
+      mtimeMs: opened.stat.mtimeMs,
+      birthtimeMs: opened.stat.birthtimeMs,
+    }
   } finally {
     await opened.handle.close()
   }

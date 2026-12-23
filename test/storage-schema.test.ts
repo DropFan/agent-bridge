@@ -68,5 +68,22 @@ describe('agent bridge storage schemas', () => {
       }],
     }
     expect(parse<ConversationIndex>('conversation_index', index)).toEqual(index)
+    const claude: ConversationIndex = {
+      provider: 'claude-code', revision: 'claude-revision', generatedAt: '2026-01-01T00:00:00Z', warnings: [],
+      conversations: [{
+        provider: 'claude-code', nativeId: 'claude-session', title: 'Claude title', titleSource: 'provider',
+        createdAt: 1, updatedAt: 3, live: false, persisted: true, isSeeded: false,
+        lineage: { childIds: [], complete: false, note: 'lineage-unavailable' },
+      }],
+    }
+    expect(parse<ConversationIndex>('conversation_index', claude)).toEqual(claude)
+    const codex: ConversationIndex = {
+      provider: 'codex', revision: 'codex-revision', generatedAt: '2026-01-01T00:00:00Z', warnings: [],
+      conversations: [{
+        provider: 'codex', nativeId: 'thread', createdAt: 1, updatedAt: 2, live: true, persisted: true,
+        isSeeded: false, lineage: { rootId: 'thread', childIds: [], complete: true },
+      }],
+    }
+    expect(parse<ConversationIndex>('conversation_index', codex)).toEqual(codex)
   })
 })

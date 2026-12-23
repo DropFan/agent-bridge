@@ -1,7 +1,7 @@
-export type ConversationProvider = 'dsh'
+export type ConversationProvider = 'dsh' | 'claude-code' | 'codex'
 export type ConversationTitleSource = 'fallback' | 'user' | 'provider'
 export type ConversationOrigin = 'subagent' | 'side' | 'rewind'
-export type ConversationLineageNote = 'fork-parent-not-recorded' | 'parent-session-unavailable' | 'lineage-cycle'
+export type ConversationLineageNote = 'fork-parent-not-recorded' | 'parent-session-unavailable' | 'lineage-cycle' | 'lineage-unavailable'
 
 export interface ConversationLineage {
   rootId?: string
@@ -18,6 +18,7 @@ export interface ConversationMetadata {
   titleSource?: ConversationTitleSource
   titleUpdatedAt?: number
   createdAt: number
+  updatedAt?: number
   cwd?: string
   origin?: ConversationOrigin
   delegationDepth?: number
@@ -44,8 +45,24 @@ export interface ConversationCapability {
 }
 
 export interface ConversationIndexView {
+  providers: ConversationProviderView[]
+}
+
+export interface ConversationProviderView {
+  provider: ConversationProvider
   index?: ConversationIndex
   capability: ConversationCapability
+}
+
+export interface ConversationProviderSnapshot {
+  conversations: ConversationMetadata[]
+  warnings: string[]
+}
+
+export interface ConversationProviderReader {
+  readonly provider: ConversationProvider
+  capability(): ConversationCapability
+  refresh(signal: AbortSignal): Promise<ConversationProviderSnapshot>
 }
 
 export interface RefreshConversationsRequest {}

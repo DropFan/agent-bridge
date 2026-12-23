@@ -7,6 +7,9 @@ import type {
   ConversationLineage,
   ConversationMetadata,
   ConversationProvider,
+  ConversationProviderReader,
+  ConversationProviderSnapshot,
+  ConversationProviderView,
   ConversationTitleSource,
   DshSessionQueryLike,
   ExportConversationRequest,
@@ -24,95 +27,26 @@ export class ConversationController {
   constructor(
     private readonly repository: BridgeRepository,
     private readonly getSessionQuery: () => DshSessionQueryLike | undefined,
+    private readonly providers: readonly ConversationProviderReader[] = [],
   ) {}
 
   overview(): ConversationIndexView {
-    const index = this.repository.getConversationIndex(DSH_PROVIDER)
     return {
-      ...(index !== undefined ? { index } : {}),
-      capability: this.capability(),
+      providers: [
+        this.storedView(DSH_PROVIDER, this.dshCapability()),
+        ...this.providers.map((provider) => this.storedView(provider.provider, provider.capability())),
+      ],
     }
   }
 
   async refresh(signal: AbortSignal): Promise<ConversationIndexView> {
-    const sessionQuery = this.requireSessionQuery()
     signal.throwIfAborted()
-    const records = await sessionQuery.listSessions(signal)
-    signal.throwIfAborted()
-
-    const ids = [...new Set(records.map((record) => record.header.id))]
-    const titleResults = ids.length === 0
-      ? []
-      : await sessionQuery.readTitleSnapshots(ids, signal)
-    signal.throwIfAborted()
-
-    const titles = new Map<string, { title?: string; titleSource?: ConversationTitleSource; titleUpdatedAt?: number }>()
-    let rejectedTitles = 0
-    for (const result of titleResults) {
-      if (result.status === 'rejected') {
-        rejectedTitles += 1
-        continue
-      }
-      const title = result.value.title
-      if (title === undefined) continue
-      const source = title.source.kind
-      const titleSource: ConversationTitleSource | undefined =
-        source === 'fallback' || source === 'user' || source === 'provider' ? source : undefined
-      titles.set(result.sessionId, {
-        title: title.title,
-        ...(titleSource !== undefined ? { titleSource } : {}),
-        titleUpdatedAt: title.updatedAt,
-      })
+    const providers: ConversationProviderView[] = [await this.refreshDsh(signal)]
+    for (const provider of this.providers) {
+      signal.throwIfAborted()
+      providers.push(await this.refreshProvider(provider, signal))
     }
-
-    const headers = new Map<string, SessionHeaderLike>()
-    for (const record of records) headers.set(record.header.id, record.header)
-    const children = new Map<string, string[]>()
-    for (const record of records) {
-      const parentId = record.header.parentSession
-      if (parentId === undefined) continue
-      const siblings = children.get(parentId) ?? []
-      siblings.push(record.header.id)
-      children.set(parentId, siblings)
-    }
-
-    const conversations: ConversationMetadata[] = records.map((record) => {
-      const header = record.header
-      const title = titles.get(header.id)
-      const origin = header.origin === 'subagent' || header.origin === 'side' || header.origin === 'rewind'
-        ? header.origin
-        : undefined
-      const lineage = lineageFor(header, headers, children)
-      return {
-        provider: DSH_PROVIDER,
-        nativeId: header.id,
-        ...(title?.title !== undefined ? { title: title.title } : {}),
-        ...(title?.titleSource !== undefined ? { titleSource: title.titleSource } : {}),
-        ...(title?.titleUpdatedAt !== undefined ? { titleUpdatedAt: title.titleUpdatedAt } : {}),
-        createdAt: header.createdAt,
-        ...(header.cwd !== undefined ? { cwd: header.cwd } : {}),
-        ...(origin !== undefined ? { origin } : {}),
-        ...(header.delegationDepth !== undefined ? { delegationDepth: header.delegationDepth } : {}),
-        ...(header.agentPreset !== undefined ? { agentPreset: header.agentPreset } : {}),
-        live: record.live,
-        persisted: record.persisted,
-        isSeeded: header.isSeeded === true,
-        ...(record.formatStatus !== undefined ? { formatStatus: record.formatStatus } : {}),
-        lineage,
-      }
-    })
-
-    markDuplicateCandidates(conversations)
-    const warnings = rejectedTitles > 0 ? [`conversation-title-observation-failed:${rejectedTitles}`] : []
-    const index: ConversationIndex = {
-      provider: DSH_PROVIDER,
-      revision: sha256(JSON.stringify(conversations)),
-      generatedAt: new Date().toISOString(),
-      conversations,
-      warnings,
-    }
-    await this.repository.putConversationIndex(index)
-    return { index, capability: { available: true } }
+    return { providers }
   }
 
   async exportMarkdown(request: ExportConversationRequest): Promise<ConversationExport> {
@@ -137,7 +71,56 @@ export class ConversationController {
     }
   }
 
-  private capability(): ConversationCapability {
+  private async refreshDsh(signal: AbortSignal): Promise<ConversationProviderView> {
+    const sessionQuery = this.sessionQuery()
+    if (sessionQuery === undefined) {
+      return this.storedView(DSH_PROVIDER, { available: false, reason: 'session-query-unavailable' })
+    }
+    try {
+      const snapshot = await readDshMetadata(sessionQuery, signal)
+      const index = this.createIndex(DSH_PROVIDER, snapshot)
+      await this.repository.putConversationIndex(index)
+      return { provider: DSH_PROVIDER, index, capability: { available: true } }
+    } catch (error) {
+      if (signal.aborted) throw error
+      return this.storedView(DSH_PROVIDER, { available: false, reason: 'refresh-failed' })
+    }
+  }
+
+  private async refreshProvider(provider: ConversationProviderReader, signal: AbortSignal): Promise<ConversationProviderView> {
+    try {
+      const snapshot = await provider.refresh(signal)
+      const index = this.createIndex(provider.provider, snapshot)
+      await this.repository.putConversationIndex(index)
+      return { provider: provider.provider, index, capability: { available: true } }
+    } catch (error) {
+      if (signal.aborted) throw error
+      return this.storedView(provider.provider, { available: false, reason: 'refresh-failed' })
+    }
+  }
+
+  private createIndex(provider: ConversationProvider, snapshot: ConversationProviderSnapshot): ConversationIndex {
+    const conversations = snapshot.conversations.map((conversation) => ({ ...conversation, provider }))
+    markDuplicateCandidates(conversations)
+    return {
+      provider,
+      revision: sha256(JSON.stringify(conversations)),
+      generatedAt: new Date().toISOString(),
+      conversations,
+      warnings: [...snapshot.warnings],
+    }
+  }
+
+  private storedView(provider: ConversationProvider, capability: ConversationCapability): ConversationProviderView {
+    const index = this.repository.getConversationIndex(provider)
+    return {
+      provider,
+      ...(index !== undefined ? { index } : {}),
+      capability,
+    }
+  }
+
+  private dshCapability(): ConversationCapability {
     return this.sessionQuery() === undefined
       ? { available: false, reason: 'session-query-unavailable' }
       : { available: true }
@@ -158,6 +141,82 @@ export class ConversationController {
       || typeof sessionQuery.readSession !== 'function'
     ) return undefined
     return sessionQuery
+  }
+}
+
+async function readDshMetadata(
+  sessionQuery: DshSessionQueryLike,
+  signal: AbortSignal,
+): Promise<ConversationProviderSnapshot> {
+  signal.throwIfAborted()
+  const records = await sessionQuery.listSessions(signal)
+  signal.throwIfAborted()
+
+  const ids = [...new Set(records.map((record) => record.header.id))]
+  const titleResults = ids.length === 0
+    ? []
+    : await sessionQuery.readTitleSnapshots(ids, signal)
+  signal.throwIfAborted()
+
+  const titles = new Map<string, { title?: string; titleSource?: ConversationTitleSource; titleUpdatedAt?: number }>()
+  let rejectedTitles = 0
+  for (const result of titleResults) {
+    if (result.status === 'rejected') {
+      rejectedTitles += 1
+      continue
+    }
+    const title = result.value.title
+    if (title === undefined) continue
+    const source = title.source.kind
+    const titleSource: ConversationTitleSource | undefined =
+      source === 'fallback' || source === 'user' || source === 'provider' ? source : undefined
+    titles.set(result.sessionId, {
+      title: title.title,
+      ...(titleSource !== undefined ? { titleSource } : {}),
+      titleUpdatedAt: title.updatedAt,
+    })
+  }
+
+  const headers = new Map<string, SessionHeaderLike>()
+  for (const record of records) headers.set(record.header.id, record.header)
+  const children = new Map<string, string[]>()
+  for (const record of records) {
+    const parentId = record.header.parentSession
+    if (parentId === undefined) continue
+    const siblings = children.get(parentId) ?? []
+    siblings.push(record.header.id)
+    children.set(parentId, siblings)
+  }
+
+  const conversations: ConversationMetadata[] = records.map((record) => {
+    const header = record.header
+    const title = titles.get(header.id)
+    const origin = header.origin === 'subagent' || header.origin === 'side' || header.origin === 'rewind'
+      ? header.origin
+      : undefined
+    const lineage = lineageFor(header, headers, children)
+    return {
+      provider: DSH_PROVIDER,
+      nativeId: header.id,
+      ...(title?.title !== undefined ? { title: title.title } : {}),
+      ...(title?.titleSource !== undefined ? { titleSource: title.titleSource } : {}),
+      ...(title?.titleUpdatedAt !== undefined ? { titleUpdatedAt: title.titleUpdatedAt } : {}),
+      createdAt: header.createdAt,
+      ...(header.cwd !== undefined ? { cwd: header.cwd } : {}),
+      ...(origin !== undefined ? { origin } : {}),
+      ...(header.delegationDepth !== undefined ? { delegationDepth: header.delegationDepth } : {}),
+      ...(header.agentPreset !== undefined ? { agentPreset: header.agentPreset } : {}),
+      live: record.live,
+      persisted: record.persisted,
+      isSeeded: header.isSeeded === true,
+      ...(record.formatStatus !== undefined ? { formatStatus: record.formatStatus } : {}),
+      lineage,
+    }
+  })
+
+  return {
+    conversations,
+    warnings: rejectedTitles > 0 ? [`conversation-title-observation-failed:${rejectedTitles}`] : [],
   }
 }
 

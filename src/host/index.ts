@@ -5,6 +5,8 @@ import { PlanController } from '../application/plan-controller.js'
 import { ImportController } from '../application/import-controller.js'
 import { ProjectController, type DiscoverProjectsRequest } from '../application/project-controller.js'
 import { ConversationController } from '../application/conversation-controller.js'
+import { ClaudeConversationProvider } from '../conversations/claude-provider.js'
+import { CodexConversationProvider, listCodexThreads } from '../conversations/codex-provider.js'
 import type { ConversationExport, ConversationIndexView, DshSessionQueryLike, ExportConversationRequest, RefreshConversationsRequest } from '../conversations/contracts.js'
 import type { ConfirmProjectLinkRequest, ProjectDiscoverySnapshot, ProjectLink, UnlinkProjectRequest } from '../projects/contracts.js'
 import { MaterializationRuntime } from '../materialization/runtime.js'
@@ -58,7 +60,23 @@ export class AgentBridgeService extends TypertRemoteService {
     })
     await this.importController.restore()
     this.projectController = new ProjectController(repository, workspaceRegistry, subprocess)
-    this.conversationController = new ConversationController(repository, () => this.sessionQuery())
+    this.conversationController = new ConversationController(
+      repository,
+      () => this.sessionQuery(),
+      [
+        new ClaudeConversationProvider(),
+        new CodexConversationProvider(async (signal) => {
+          let executable: string
+          try {
+            executable = await subprocess.resolveExecutable('codex', undefined, signal)
+          } catch (error) {
+            if (signal.aborted) throw error
+            throw new Error('codex-app-server-unavailable')
+          }
+          return listCodexThreads(signal, executable)
+        }),
+      ],
+    )
   }
 
   overview(): Overview {

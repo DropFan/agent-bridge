@@ -58,26 +58,27 @@ describe('ConversationController', () => {
     const controller = new ConversationController(repository, () => query)
 
     const view = await controller.refresh(new AbortController().signal)
-    expect(view.capability).toEqual({ available: true })
-    expect(view.index?.conversations).toHaveLength(6)
-    expect(view.index?.warnings).toEqual(['conversation-title-observation-failed:1'])
+    const dsh = view.providers.find(provider => provider.provider === 'dsh')
+    expect(dsh?.capability).toEqual({ available: true })
+    expect(dsh?.index?.conversations).toHaveLength(6)
+    expect(dsh?.index?.warnings).toEqual(['conversation-title-observation-failed:1'])
     expect(query.readIds).toEqual([])
 
-    const root = view.index?.conversations.find(item => item.nativeId === 'root')
-    const child = view.index?.conversations.find(item => item.nativeId === 'child')
-    const seeded = view.index?.conversations.find(item => item.nativeId === 'seeded')
-    const orphan = view.index?.conversations.find(item => item.nativeId === 'orphan')
+    const root = dsh?.index?.conversations.find(item => item.nativeId === 'root')
+    const child = dsh?.index?.conversations.find(item => item.nativeId === 'child')
+    const seeded = dsh?.index?.conversations.find(item => item.nativeId === 'seeded')
+    const orphan = dsh?.index?.conversations.find(item => item.nativeId === 'orphan')
     expect(root).toMatchObject({ title: 'Root title', titleSource: 'user', titleUpdatedAt: 2000 })
     expect(root?.lineage).toEqual({ rootId: 'root', childIds: ['child'], complete: true })
     expect(child?.lineage).toEqual({ rootId: 'root', parentId: 'root', childIds: [], complete: true })
     expect(seeded?.lineage).toEqual({ rootId: 'seeded', childIds: [], complete: false, note: 'fork-parent-not-recorded' })
     expect(seeded?.title).toBeUndefined()
     expect(orphan?.lineage).toEqual({ parentId: 'missing', childIds: [], complete: false, note: 'parent-session-unavailable' })
-    const dupA = view.index?.conversations.find(item => item.nativeId === 'dup-a')
-    const dupB = view.index?.conversations.find(item => item.nativeId === 'dup-b')
+    const dupA = dsh?.index?.conversations.find(item => item.nativeId === 'dup-a')
+    const dupB = dsh?.index?.conversations.find(item => item.nativeId === 'dup-b')
     expect(dupA?.duplicateGroup).toBe(dupB?.duplicateGroup)
     expect(dupA?.duplicateGroup).toBeTypeOf('string')
-    expect(repository.getConversationIndex('dsh')?.revision).toBe(sha256(JSON.stringify(view.index?.conversations)))
+    expect(repository.getConversationIndex('dsh')?.revision).toBe(sha256(JSON.stringify(dsh?.index?.conversations)))
     expect(JSON.stringify(repository.getConversationIndex('dsh'))).not.toContain('turn/start')
   })
 
@@ -98,7 +99,8 @@ describe('ConversationController', () => {
     const controller = new ConversationController(repository, () => query)
 
     const view = await controller.refresh(new AbortController().signal)
-    expect(view.index?.conversations.every(item => item.lineage.note === 'lineage-cycle')).toBe(true)
+    const dsh = view.providers.find(provider => provider.provider === 'dsh')
+    expect(dsh?.index?.conversations.every(item => item.lineage.note === 'lineage-cycle')).toBe(true)
 
     await expect(controller.exportMarkdown({ conversationId: 'missing' })).rejects.toThrow('conversation-not-indexed')
     const exported = await controller.exportMarkdown({ conversationId: 'a' })
@@ -113,8 +115,60 @@ describe('ConversationController', () => {
   it('capability-gates when the DSH session query service is unavailable', async () => {
     const repository = new MemoryBridgeRepository()
     const controller = new ConversationController(repository, () => undefined)
-    expect(controller.overview()).toEqual({ capability: { available: false, reason: 'session-query-unavailable' } })
-    await expect(controller.refresh(new AbortController().signal)).rejects.toThrow('conversation-session-query-unavailable')
+    expect(controller.overview()).toEqual({
+      providers: [{
+        provider: 'dsh',
+        capability: { available: false, reason: 'session-query-unavailable' },
+      }],
+    })
+    await expect(controller.refresh(new AbortController().signal)).resolves.toEqual({
+      providers: [{
+        provider: 'dsh',
+        capability: { available: false, reason: 'session-query-unavailable' },
+      }],
+    })
     await expect(controller.exportMarkdown({ conversationId: 'a' })).rejects.toThrow('conversation-index-unavailable')
+  })
+
+  it('refreshes independent providers and keeps a stored index when one refresh fails', async () => {
+    const repository = new MemoryBridgeRepository()
+    const query = fakeQuery([record(header('root'))], [])
+    const claude = {
+      provider: 'claude-code' as const,
+      capability: () => ({ available: true }),
+      refresh: async () => ({
+        conversations: [{
+          provider: 'claude-code' as const,
+          nativeId: 'claude-session',
+          title: 'Claude title',
+          createdAt: 1000,
+          live: false,
+          persisted: true,
+          isSeeded: false,
+          lineage: { childIds: [], complete: false, note: 'lineage-unavailable' as const },
+        }],
+        warnings: ['claude-test-warning'],
+      }),
+    }
+    await repository.putConversationIndex({
+      provider: 'codex',
+      revision: 'stored-codex',
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      conversations: [],
+      warnings: [],
+    })
+    const codex = {
+      provider: 'codex' as const,
+      capability: () => ({ available: true }),
+      refresh: async () => { throw new Error('codex-refresh-failed') },
+    }
+    const controller = new ConversationController(repository, () => query, [claude, codex])
+
+    const view = await controller.refresh(new AbortController().signal)
+    expect(view.providers.map(provider => provider.provider)).toEqual(['dsh', 'claude-code', 'codex'])
+    expect(view.providers.find(provider => provider.provider === 'claude-code')?.index?.conversations[0]?.title).toBe('Claude title')
+    const failedCodex = view.providers.find(provider => provider.provider === 'codex')
+    expect(failedCodex?.capability).toEqual({ available: false, reason: 'refresh-failed' })
+    expect(failedCodex?.index?.revision).toBe('stored-codex')
   })
 })

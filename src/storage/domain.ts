@@ -160,16 +160,17 @@ const conversationLineageSchema = z.object({
   parentId: z.string().optional(),
   childIds: z.array(z.string()),
   complete: z.boolean(),
-  note: z.enum(['fork-parent-not-recorded', 'parent-session-unavailable', 'lineage-cycle']).optional(),
+  note: z.enum(['fork-parent-not-recorded', 'parent-session-unavailable', 'lineage-cycle', 'lineage-unavailable']).optional(),
 })
 
 const conversationMetadataSchema = z.object({
-  provider: z.literal('dsh'),
+  provider: z.enum(['dsh', 'claude-code', 'codex']),
   nativeId: z.string(),
   title: z.string().optional(),
   titleSource: z.enum(['fallback', 'user', 'provider']).optional(),
   titleUpdatedAt: z.number().optional(),
   createdAt: z.number(),
+  updatedAt: z.number().optional(),
   cwd: z.string().optional(),
   origin: z.enum(['subagent', 'side', 'rewind']).optional(),
   delegationDepth: z.number().optional(),
@@ -183,7 +184,7 @@ const conversationMetadataSchema = z.object({
 })
 
 const conversationIndexSchema = z.object({
-  provider: z.literal('dsh'),
+  provider: z.enum(['dsh', 'claude-code', 'codex']),
   revision: z.string(),
   generatedAt: z.string(),
   conversations: z.array(conversationMetadataSchema),
