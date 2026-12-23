@@ -16,6 +16,8 @@ Phase 3E Conversations 只读索引已实现：通过 DSH 公开的 `sessionQuer
 
 当前以 DSH `0.3.0-rc.4` 构建：Host 插件和 Settings 页面此前已验证 active；Command 冷启动恢复、scoped 注册、参数展开与 `agent.steer` 由自动测试覆盖；受管 Skills 通过 preset scope 的内容目录验证生效 provider，同名遮蔽或环境内重名会显式报告而不是静默 first-wins。Agent Definitions 的注册、verify、启停、冷启动重建、重名与外部 preset ID 冲突由自动测试覆盖。Conversations 的索引刷新、lineage/重复候选、capability 门控、仓库 schema 与派生 Markdown 导出由自动测试覆盖；本机 DSH 会话正文未纳入自动测试。由于 Desktop 私有认证无法供独立自动浏览器复用，真实会话中的 slash 菜单展示与提交、重启后 agent preset 选择器展示与执行，以及真实 DSH 会话的 Conversations 刷新与导出仍保留为人工验收项。
 
+技术债加固（2026-12-23）：来源文件读取统一使用 O_NOFOLLOW 打开、有界读取和读取前后 realpath/fstat 稳定性复核，读取期间被替换的文件会以 `file-changed-during-read` 拒绝；scan snapshot 在写入时按最近 10 份或 30 天清理并始终保留最新快照，activity 清理超过 90 天的记录；Claude Code 与 Codex 的用户/项目目录和版本输出契约已加入自动测试（开发机探测版本为 Claude Code 2.1.357、Codex CLI 0.179.0）。自动清理不代表卸载删除策略已定，清除入口和卸载行为仍待后续确认。
+
 ## 当前主路径
 
 ```text

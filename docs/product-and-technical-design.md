@@ -286,17 +286,17 @@ Codex Commands          7   尚未支持                  Blocked
 
 Phase 0 虽然“端点只读”，仍会在插件 storage 保存脱敏派生数据。UI 必须明确说明这一点。
 
-暂定治理策略：
+治理策略：
 
-- scan snapshot：保留最近 10 次或 30 天，先到者清理；
-- activity：默认保留 90 天；
+- scan snapshot：保留最近 10 次或 30 天，先到者清理；始终保留最新快照以维持当前概览；
+- activity：默认保留 90 天；清理在写入时执行；
 - baseline 和有效 materialization：环境存在期间保留；
 - 提供“清除扫描与活动数据”入口；
 - 禁用插件不自动删除数据；
 - 卸载时是否删除 domain 数据必须由用户明确选择；
 - 不保存原始 CLI stdout/stderr，只保存脱敏摘要和结构化诊断。
 
-保留期限和卸载行为仍需用户最终确认。
+自动保留期清理已实现；清除入口与卸载删除行为仍需用户最终确认。
 
 ## 7. 领域模型
 
@@ -731,6 +731,8 @@ Phase 3D 实现状态（2026-12-22）：已完成 Claude Code 与 Codex 的无�
 
 Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数据索引与按需 Markdown 导出。Host 通过可选的公开 `sessionQuery` 能力调用 `listSessions`、`readTitleSnapshots` 与 detached `readSession`，不加入硬依赖，也不访问内部 JSONL/SQLite；索引只保存会话 ID、标题及标题来源/更新时间、创建时间、cwd、origin、delegationDepth、agentPreset、live/persisted、isSeeded、formatStatus 与 lineage/重复候选信息。lineage 仅依据公开 parentSession 与 isSeeded 字段构建，并对 fork 父级缺失、父会话不在索引、循环等情况显式标记 incomplete；普通 fork 可省略 parentSession，因此不声称完整谱系。重复候选仅是按可见元数据分组提示，不表示会话内容相同，也不进行跨 provider 合并。导出只接受已索引会话 ID，先 detached readSession 校验身份，再用本地 MIT 归属的派生 Markdown formatter 渲染可见用户/助手/工具内容（行为对齐 `@deepseek-ai/dsh-session-log-export`，不新增运行时依赖），不使用会 flush live session 的 ZIP 导出；不保存正文、不写入或激活会话。当前 provider 范围为 DSH；Claude Code/Codex 尚无安全的批量官方只读导出接口，不解析其内部存储，也不调用 resume/fork/rename/tag。
 
+技术债加固（2026-12-23）：来源文件读取统一通过 O_NOFOLLOW 打开、有界读取和读取前后 realpath/fstat 稳定性复核，检测读取期间的文件替换（`file-changed-during-read`）；scan snapshot 在 Domain/Memory 仓库写入时按最近 10 份或 30 天清理并始终保留最新快照，activity 清理超过 90 天的记录；Claude Code/Codex 的用户/项目目录和版本输出契约已加入自动测试。当前开发机探测版本为 Claude Code 2.1.357、Codex CLI 0.179.0（macOS arm64）；这不是对未来版本的全量保证，后续上游变化仍需复核。
+
 ### Phase 4：DSH 导出与受控自动化
 
 - DSH → Claude Code / Codex / 其他 Harness 的 target adapters；
@@ -767,7 +769,7 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 
 ### 14.3 待验证假设
 
-- Claude Code、Codex 各来源目录在未来版本上的兼容矩阵和弃用策略。
+- Claude Code/Codex 上游新版本的目录布局/版本输出变化需要持续复核；当前契约测试锁定已观察布局，不能替代完整版本矩阵。
 - Skills references/assets 作为 DSH resource base 的完整安全寻址方式。
 - Agent definitions 的后续扩展：更多来源工具映射、来源版本矩阵，以及工具/feature 字段的安全等价语义。
 - Claude Code/Codex 可安全批量调用的会话元数据与官方 Markdown 导出接口。
@@ -779,7 +781,7 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 
 1. 产品最终名称、图标和发布渠道。
 2. Windows/Linux 支持时间；新增平台会扩大路径、进程和锁测试矩阵。
-3. storage 保留期、卸载清理和跨表事务补偿策略。
+3. storage 清除入口、卸载删除行为和跨表事务补偿策略（自动保留期清理已实现）。
 4. 是否允许用户将 imported environment 明确提升为全局贡献；默认仍保持来源隔离。
 5. Skills references/assets 的完整 resource base；scripts 继续保持不可执行。
 6. Conversations 正文索引方式；默认关闭，当前已交付 DSH 元数据索引与派生 Markdown 导出。
