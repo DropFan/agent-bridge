@@ -21,7 +21,65 @@ describe('static discovery', () => {
     expect(result.artifacts).toHaveLength(2)
     const discoveredSkill = result.artifacts.find((item) => item.identity.kind === 'skill')
     expect(discoveredSkill?.resources).toEqual([expect.objectContaining({ kind: 'script', executable: true })])
+    expect(discoveredSkill?.resources[0]?.relativePath).toBe('scripts/run.sh')
     await expect(access(marker)).rejects.toBeTruthy()
+  })
+
+  it('解析 Skill 元数据与资源相对路径，并记录未迁移字段', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'agent-bridge-skill-metadata-'))
+    const skill = path.join(root, 'skills', 'safe-skill')
+    await mkdir(path.join(skill, 'references'), { recursive: true })
+    await mkdir(path.join(skill, 'assets'), { recursive: true })
+    await writeFile(path.join(skill, 'references', 'guide.md'), '# Guide\n')
+    await writeFile(path.join(skill, 'assets', 'diagram.txt'), 'diagram\n')
+    await writeFile(path.join(skill, 'SKILL.md'), [
+      '---',
+      'name: safe-skill',
+      'description: >',
+      '  Safe fixture',
+      '  for tests',
+      'when_to_use: Use for tests',
+      'allowed-tools: Bash(git:*)',
+      'hooks:',
+      '  - event: PreToolUse',
+      'disable-model-invocation: true',
+      'user-invocable: false',
+      'paths: src/**',
+      '---',
+      'Body',
+      '',
+    ].join('\n'))
+
+    const result = await discoverRoots([{
+      endpointId: 'claude-code', root, scope: 'user', instructionFiles: [], skillDirs: ['skills'],
+    }])
+    const discovered = result.artifacts.find((item) => item.identity.kind === 'skill')
+    expect(discovered?.description).toBe('Safe fixture for tests')
+    expect(discovered?.skill).toEqual({
+      description: 'Safe fixture for tests',
+      whenToUse: 'Use for tests',
+      invocation: { modelInvocable: false, userInvocable: false },
+      unsupportedFields: expect.arrayContaining(['allowed-tools', 'hooks', 'paths']),
+    })
+    expect(discovered?.resources).toEqual(expect.arrayContaining([
+      expect.objectContaining({ relativePath: 'references/guide.md', kind: 'reference' }),
+      expect.objectContaining({ relativePath: 'assets/diagram.txt', kind: 'asset' }),
+    ]))
+    expect(discovered?.source.observedRevision).not.toBe(discovered?.contentHash)
+  })
+
+  it('无效的 Skill 调用策略不会放宽并记录为不支持字段', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'agent-bridge-skill-bad-boolean-'))
+    const skill = path.join(root, 'skills', 'odd')
+    await mkdir(skill, { recursive: true })
+    await writeFile(path.join(skill, 'SKILL.md'), '---\nname: odd\nuser-invocable:\n---\nBody\n')
+
+    const result = await discoverRoots([{
+      endpointId: 'claude-code', root, scope: 'user', instructionFiles: [], skillDirs: ['skills'],
+    }])
+    const discovered = result.artifacts.find((item) => item.identity.kind === 'skill')
+    expect(discovered?.skill?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+    expect(discovered?.skill?.unsupportedFields).toContain('user-invocable')
   })
 
   it('拒绝指向允许根外的 Skills 根 symlink', async () => {

@@ -150,6 +150,35 @@ describe('Phase 1 import planning', () => {
     expect(plan.operations[0]?.reasons).toContain('scripted-skill-outside-phase-one')
   })
 
+  it('Skill 的 resources 变化即使正文不变也触发更新计划', () => {
+    const key = 'claude-code:skill:user::guide'
+    const resource = { relativePath: 'references/guide.md', kind: 'reference' as const, bytes: 5, contentHash: 'r1', executable: false }
+    const first = artifact({
+      identity: { kind: 'skill', scope: 'user', logicalName: 'guide' },
+      source: { endpointId: 'claude-code', nativeRef: '/safe/skills/guide/SKILL.md', observedRevision: 'rev-1' },
+      contentHash: 'body', resources: [resource],
+    })
+    const baseline: ArtifactBaseline = { key, sourceEndpointId: 'claude-code', sourceHash: 'rev-1', targetHash: 'rev-1' }
+    const targetItem = { key: 'imported-claude-code:skill:user::guide', kind: 'skill' as const, logicalName: 'guide', contentHash: 'rev-1', ownership: 'bridge-managed' as const }
+    const unchanged = generateImportPlan(snapshot([first]), target([targetItem]), new Map([[key, baseline]]), { scanRevision: 3 })
+    expect(unchanged.operations[0]).toMatchObject({ state: 'unchanged', action: 'skip' })
+
+    const changed = artifact({
+      identity: { kind: 'skill', scope: 'user', logicalName: 'guide' },
+      source: { endpointId: 'claude-code', nativeRef: '/safe/skills/guide/SKILL.md', observedRevision: 'rev-2' },
+      contentHash: 'body', resources: [{ ...resource, contentHash: 'r2' }],
+    })
+    const plan = generateImportPlan(snapshot([changed]), target([targetItem]), new Map([[key, baseline]]), { scanRevision: 3 })
+    expect(plan.operations[0]).toMatchObject({ state: 'proposed', action: 'update', expectedSourceHash: 'rev-2', afterHash: 'rev-2' })
+    expect(validateImportPlan(plan, snapshot([changed]), target([targetItem]))).toMatchObject({ valid: true })
+    const stale = artifact({
+      identity: { kind: 'skill', scope: 'user', logicalName: 'guide' },
+      source: { endpointId: 'claude-code', nativeRef: '/safe/skills/guide/SKILL.md', observedRevision: 'rev-3' },
+      contentHash: 'body', resources: [{ ...resource, contentHash: 'r3' }],
+    })
+    expect(validateImportPlan(plan, snapshot([stale]), target([targetItem]))).toMatchObject({ valid: false, reasons: ['source-changed'] })
+  })
+
   it('baseline 双边分叉进入冲突', () => {
     const item = artifact({ contentHash: 'source-new' })
     const artifactKey = planArtifactKey('claude-code', item.identity)

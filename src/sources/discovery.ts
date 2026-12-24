@@ -3,12 +3,14 @@ import { lstat, readdir, realpath } from 'node:fs/promises'
 import { normalizeMarkdown } from '../core/normalize.js'
 import { containsLikelySecret } from '../security/redact.js'
 import { readSafeRegularFile } from '../security/path-policy.js'
+import { observedSkillRevision } from '../shared/artifact-revision.js'
 import { sha256 } from '../shared/hash.js'
 import { parseAgentFile } from './agent-files.js'
 import type {
   ArtifactScope,
   EndpointKind,
   PortableArtifact,
+  PortableSkillMetadata,
   ScanWarning,
   StaticResource,
 } from '../shared/contracts.js'
@@ -16,8 +18,17 @@ import type { DiscoveryResult } from './types.js'
 
 const MAX_INSTRUCTION_BYTES = 1024 * 1024
 const MAX_SKILL_FILE_BYTES = 1024 * 1024
-const MAX_RESOURCE_BYTES = 8 * 1024 * 1024
+export const MAX_RESOURCE_BYTES = 8 * 1024 * 1024
+export const MAX_SKILL_RESOURCE_TOTAL_BYTES = 64 * 1024 * 1024
 const RESOURCE_DIRS = new Set(['references', 'assets', 'scripts'])
+const SUPPORTED_SKILL_FIELDS = new Set([
+  'name',
+  'description',
+  'when_to_use',
+  'whenToUse',
+  'user-invocable',
+  'disable-model-invocation',
+])
 
 export interface DiscoveryRoot {
   endpointId: EndpointKind
@@ -258,9 +269,8 @@ async function readSkills(root: DiscoveryRoot, skillRoot: string, signal?: Abort
       const normalized = normalizeMarkdown(raw)
       const metadata = parseSkillMetadata(normalized.content, path.basename(entry.name, '.md'))
       const resources = entry.isDirectory()
-        ? await collectResources(skillRoot, path.join(skillRoot, entry.name), root.endpointId, warnings, signal)
+        ? await collectResources(path.join(skillRoot, entry.name), root.endpointId, warnings, signal)
         : []
-      const resourceRevision = resources.map((item) => [item.relativePath, item.kind, item.bytes, item.contentHash, item.executable].join(':')).join('|')
       artifacts.push({
         identity: {
           kind: 'skill',
@@ -271,7 +281,7 @@ async function readSkills(root: DiscoveryRoot, skillRoot: string, signal?: Abort
         source: {
           endpointId: root.endpointId,
           nativeRef: skillFile,
-          observedRevision: sha256(`${normalized.contentHash}:${resourceRevision}`),
+          observedRevision: observedSkillRevision(normalized.contentHash, resources),
         },
         title: metadata.name,
         ...(metadata.description ? { description: metadata.description } : {}),
@@ -279,6 +289,7 @@ async function readSkills(root: DiscoveryRoot, skillRoot: string, signal?: Abort
         contentHash: normalized.contentHash,
         sensitivity: 'public',
         resources,
+        skill: metadata.skill,
       })
     } catch (error) {
       const code = error instanceof Error ? error.message : 'skill-read-failed'
@@ -292,7 +303,6 @@ async function readSkills(root: DiscoveryRoot, skillRoot: string, signal?: Abort
 }
 
 async function collectResources(
-  allowedRoot: string,
   skillDir: string,
   endpointId: EndpointKind,
   warnings: ScanWarning[],
@@ -301,13 +311,17 @@ async function collectResources(
   const resources: StaticResource[] = []
   for (const dirName of RESOURCE_DIRS) {
     const dir = path.join(skillDir, dirName)
-    await walkResourceDirectory(allowedRoot, dir, dirName, endpointId, resources, warnings, signal)
+    await walkResourceDirectory(skillDir, dir, dirName, endpointId, resources, warnings, signal)
   }
-  return resources.sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+  resources.sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+  if (resources.reduce((total, item) => total + item.bytes, 0) > MAX_SKILL_RESOURCE_TOTAL_BYTES) {
+    throw new Error('resource-set-too-large')
+  }
+  return resources
 }
 
 async function walkResourceDirectory(
-  allowedRoot: string,
+  skillDir: string,
   dir: string,
   kind: string,
   endpointId: EndpointKind,
@@ -332,14 +346,14 @@ async function walkResourceDirectory(
       continue
     }
     if (entry.isDirectory()) {
-      await walkResourceDirectory(allowedRoot, candidate, kind, endpointId, resources, warnings, signal)
+      await walkResourceDirectory(skillDir, candidate, kind, endpointId, resources, warnings, signal)
       continue
     }
     if (!entry.isFile()) continue
     try {
-      const safe = await readSafeRegularFile(allowedRoot, candidate, MAX_RESOURCE_BYTES)
+      const safe = await readSafeRegularFile(skillDir, candidate, MAX_RESOURCE_BYTES)
       resources.push({
-        relativePath: path.relative(allowedRoot, candidate),
+        relativePath: path.relative(skillDir, candidate).split(path.sep).join('/'),
         kind: kind === 'scripts' ? 'script' : kind === 'assets' ? 'asset' : 'reference',
         bytes: safe.content.byteLength,
         contentHash: sha256(safe.content),
@@ -351,10 +365,137 @@ async function walkResourceDirectory(
   }
 }
 
-function parseSkillMetadata(content: string, fallbackName: string): { name: string; description?: string } {
-  const { values } = parseFrontmatter(content)
-  const description = values.get('description')
-  return { name: values.get('name') || fallbackName, ...(description ? { description } : {}) }
+interface ParsedSkillMetadata {
+  name: string
+  description?: string
+  skill: PortableSkillMetadata
+}
+
+function parseSkillMetadata(content: string, fallbackName: string): ParsedSkillMetadata {
+  const { values, keys } = parseSkillFields(content)
+  const name = (values.get('name') ?? '').trim() || fallbackName
+  const description = valueOrUndefined(values.get('description'))
+  const whenToUse = valueOrUndefined(values.get('when_to_use')) ?? valueOrUndefined(values.get('whenToUse'))
+  const userInvocable = parseBoolean(values.get('user-invocable'))
+  const disableModelInvocation = parseBoolean(values.get('disable-model-invocation'))
+  const invalidBooleans = ['user-invocable', 'disable-model-invocation'].filter(
+    (field) => keys.includes(field) && parseBoolean(values.get(field)) === undefined,
+  )
+  const unsupportedFields = [...new Set([
+    ...keys.filter((key) => !SUPPORTED_SKILL_FIELDS.has(key)),
+    ...invalidBooleans,
+  ])]
+  return {
+    name,
+    ...(description ? { description } : {}),
+    skill: {
+      ...(description ? { description } : {}),
+      ...(whenToUse ? { whenToUse } : {}),
+      invocation: {
+        modelInvocable: disableModelInvocation !== true,
+        userInvocable: userInvocable !== false,
+      },
+      unsupportedFields,
+    },
+  }
+}
+
+function valueOrUndefined(value: string | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed ? trimmed : undefined
+}
+
+function parseBoolean(value: string | undefined): boolean | undefined {
+  if (value === undefined) return undefined
+  switch (value.trim().toLowerCase()) {
+    case 'true':
+    case 'yes':
+    case 'on':
+      return true
+    case 'false':
+    case 'no':
+    case 'off':
+      return false
+    default:
+      return undefined
+  }
+}
+
+function parseSkillFields(content: string): { values: Map<string, string>; keys: string[] } {
+  if (!content.startsWith('---\n')) return { values: new Map(), keys: [] }
+  const end = content.indexOf('\n---\n', 4)
+  if (end < 0) return { values: new Map(), keys: [] }
+  const raw = new Map<string, string[]>()
+  let lines: string[] | undefined
+  for (const line of content.slice(4, end).split('\n')) {
+    const match = /^([A-Za-z][\w-]*):(.*)$/u.exec(line)
+    if (match?.[1]) {
+      lines = [match[2] ?? '']
+      raw.set(match[1], lines)
+    } else if (lines && (line.trim() === '' || /^\s/u.test(line))) {
+      lines.push(line)
+    }
+  }
+  const values = new Map<string, string>()
+  for (const [key, fieldLines] of raw) {
+    const value = parseSkillScalar(fieldLines)
+    if (value !== undefined) values.set(key, value)
+  }
+  return { values, keys: [...raw.keys()] }
+}
+
+function parseSkillScalar(lines: readonly string[]): string | undefined {
+  const first = lines[0]?.trim() ?? ''
+  if (!first) return undefined
+  const block = /^([|>])([1-9])?([+-])?(?:\s+#.*)?$/u.exec(first)
+  if (block) return parseSkillBlockScalar(lines.slice(1), block[1] === '|', block[3])
+  if (first.startsWith('[') || first.startsWith('{')) return undefined
+  const doubleQuoted = /^"((?:[^"\\]|\\.)*)"(?:\s+#.*)?$/u.exec(first)
+  if (doubleQuoted) return decodeDoubleQuoted(doubleQuoted[1] ?? '')
+  const singleQuoted = /^'((?:[^']|'')*)'(?:\s+#.*)?$/u.exec(first)
+  if (singleQuoted) return (singleQuoted[1] ?? '').replace(/''/gu, "'")
+  if (first.startsWith('"') || first.startsWith("'")) return undefined
+  const plain = first.replace(/\s+#.*$/u, '').trim()
+  const continuation = lines.slice(1).map((line) => line.trim()).filter(Boolean)
+  return [plain, ...continuation].filter(Boolean).join(' ') || undefined
+}
+
+function parseSkillBlockScalar(lines: readonly string[], literal: boolean, chomp: string | undefined): string | undefined {
+  const nonEmpty = lines.filter((line) => line.trim() !== '')
+  if (nonEmpty.length === 0) return undefined
+  const indent = Math.min(...nonEmpty.map((line) => /^ */u.exec(line)?.[0].length ?? 0))
+  const text = lines.map((line) => line.slice(Math.min(indent, line.length)))
+  let value: string
+  if (literal) {
+    value = text.join('\n')
+  } else {
+    const folded: string[] = []
+    let paragraph: string[] = []
+    for (const line of text) {
+      if (line.trim() === '') {
+        if (paragraph.length > 0) {
+          folded.push(paragraph.join(' '))
+          paragraph = []
+        }
+        folded.push('')
+      } else {
+        paragraph.push(line.trim())
+      }
+    }
+    if (paragraph.length > 0) folded.push(paragraph.join(' '))
+    value = folded.join('\n')
+  }
+  value = value.replace(/\n+$/u, '')
+  if (chomp !== '-') value += '\n'
+  return value.trim() ? value : undefined
+}
+
+function decodeDoubleQuoted(value: string): string {
+  try {
+    return JSON.parse(`"${value}"`) as string
+  } catch {
+    return value.replace(/\\(["\\])/gu, '$1')
+  }
 }
 
 function parseFrontmatter(content: string): { values: Map<string, string>; frontmatter: string; body: string } {

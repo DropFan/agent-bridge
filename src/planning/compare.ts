@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { assessForDsh } from '../core/compatibility.js'
 import { identityKey } from '../core/identity.js'
 import { agentPresetId } from '../materialization/agent-preset.js'
+import { artifactRevision } from '../shared/artifact-revision.js'
 import { sha256 } from '../shared/hash.js'
 import type { AssessedArtifact, EndpointKind, ScanSnapshot } from '../shared/contracts.js'
 import type {
@@ -88,6 +89,7 @@ function compareArtifact(
   const targetEnvironment = target.artifacts.find((candidate) => candidate.kind === 'environment' && candidate.logicalName === targetEnvironmentId)
   const baseline = baselines.get(artifactKey)
   const compatibility = assessForDsh(artifact)
+  const sourceHash = artifactRevision(artifact)
   if (compatibility.level === 'archive-only') {
     return {
       id: randomUUID(),
@@ -97,16 +99,15 @@ function compareArtifact(
       targetEnvironmentId: `archive-${artifact.source.endpointId}`,
       action: 'skip',
       state: 'skipped',
-      expectedSourceHash: artifact.contentHash,
+      expectedSourceHash: sourceHash,
       expectedTargetRevision: target.revision,
-      afterHash: artifact.contentHash,
+      afterHash: sourceHash,
       risk: compatibility.risk,
       compatibility,
       approvalRequired: false,
       reasons: [...new Set(['archive-only-no-dsh-write', ...compatibility.blockers])],
     }
   }
-  const hasScripts = artifact.resources.some((resource) => resource.kind === 'script')
   const reasons: string[] = []
 
   let state: ImportPlanOperation['state'] = 'proposed'
@@ -128,10 +129,6 @@ function compareArtifact(
     state = 'blocked'
     action = 'skip'
     reasons.push('unsafe-or-unsupported-command')
-  } else if (artifact.identity.kind === 'skill' && hasScripts) {
-    state = 'blocked'
-    action = 'skip'
-    reasons.push('scripted-skill-outside-phase-one')
   } else if (artifact.identity.kind === 'agent' && !artifact.agent) {
     state = 'blocked'
     action = 'skip'
@@ -141,7 +138,7 @@ function compareArtifact(
     action = 'skip'
     reasons.push('first-import-target-collision')
   } else if (baseline) {
-    const sourceChanged = artifact.contentHash !== baseline.sourceHash
+    const sourceChanged = sourceHash !== baseline.sourceHash
     const targetChanged = currentTarget?.contentHash !== baseline.targetHash
     if (!sourceChanged && !targetChanged) {
       state = 'unchanged'
@@ -151,7 +148,7 @@ function compareArtifact(
       state = 'conflict'
       action = 'skip'
       reasons.push('target-changed-after-baseline')
-    } else if (sourceChanged && targetChanged && currentTarget?.contentHash !== artifact.contentHash) {
+    } else if (sourceChanged && targetChanged && currentTarget?.contentHash !== sourceHash) {
       state = 'conflict'
       action = 'skip'
       reasons.push('source-and-target-diverged')
@@ -173,10 +170,10 @@ function compareArtifact(
     targetKind: compatibility.targetKind,
     action,
     state,
-    expectedSourceHash: artifact.contentHash,
+    expectedSourceHash: sourceHash,
     expectedTargetRevision: target.revision,
     beforeHash: currentTarget?.contentHash,
-    afterHash: artifact.contentHash,
+    afterHash: sourceHash,
     risk: compatibility.risk,
     compatibility,
     approvalRequired: state === 'proposed',

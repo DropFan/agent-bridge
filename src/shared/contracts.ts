@@ -25,6 +25,18 @@ export interface StaticResource {
   executable: boolean
 }
 
+export interface PortableSkillMetadata {
+  description?: string | undefined
+  whenToUse?: string | undefined
+  invocation?: SkillInvocationPolicy | undefined
+  unsupportedFields: string[]
+}
+
+export interface SkillInvocationPolicy {
+  modelInvocable: boolean
+  userInvocable: boolean
+}
+
 export interface PortableArtifact {
   identity: ArtifactIdentity
   source: ArtifactSource
@@ -34,6 +46,7 @@ export interface PortableArtifact {
   contentHash: string
   sensitivity: 'public' | 'unknown' | 'sensitive'
   resources: StaticResource[]
+  skill?: PortableSkillMetadata | undefined
   command?: {
     name: string
     argumentHint?: string | undefined

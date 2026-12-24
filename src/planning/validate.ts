@@ -1,3 +1,4 @@
+import { artifactRevision } from '../shared/artifact-revision.js'
 import type { ScanSnapshot } from '../shared/contracts.js'
 import { planArtifactKey } from './compare.js'
 import type { DshTargetObservation, ImportPlan, ImportPlanValidation } from './contracts.js'
@@ -22,7 +23,7 @@ export function validateImportPlan(
   } else {
     const currentHashes = new Map(snapshot.artifacts.map(({ artifact }) => [
       planArtifactKey(artifact.source.endpointId, artifact.identity),
-      artifact.contentHash,
+      artifactRevision(artifact),
     ]))
     if (plan.operations.some((operation) => currentHashes.get(operation.artifactKey) !== operation.expectedSourceHash)) {
       reasons.push('source-changed')

@@ -95,14 +95,29 @@ export function assessForDsh(artifact: PortableArtifact): CompatibilityAssessmen
   }
 
   const scripts = artifact.resources.filter((resource) => resource.kind === 'script')
+  const executableResources = artifact.resources.filter((resource) => resource.executable)
+  if (scripts.length > 0 || executableResources.length > 0) {
+    return {
+      level: 'blocked',
+      risk: 'high',
+      summary: 'Skill 含脚本或可执行资源，当前阶段不导入。',
+      losses: ['脚本不会因导入而执行或获得信任。'],
+      blockers: scripts.length > 0
+        ? ['scripted-skill-outside-phase-one']
+        : ['executable-skill-resource-outside-phase-one'],
+    }
+  }
+  const unsupportedFields = artifact.skill?.unsupportedFields ?? []
   return {
-    level: scripts.length > 0 ? 'adapted' : 'native',
+    level: unsupportedFields.length > 0 ? 'adapted' : 'native',
     targetKind: 'skill-provider',
-    risk: scripts.length > 0 ? 'high' : 'medium',
-    summary: scripts.length > 0
-      ? 'Skill 正文可迁移；脚本仅作为不可执行静态资源评估。'
-      : '可由 DSH Skills provider 原生承载。',
-    losses: scripts.length > 0 ? ['脚本不会因导入而执行或获得信任。'] : [],
+    risk: 'medium',
+    summary: unsupportedFields.length > 0
+      ? 'Skill 正文与静态资源可迁入独立环境；不受支持的字段不会迁移。'
+      : artifact.resources.length > 0
+        ? 'Skill 正文与静态资源可迁入受管目录；资源按需读取，不自动执行。'
+        : '可由 DSH Skills provider 原生承载。',
+    losses: unsupportedFields.map((field) => `未导入 Skill 字段 ${field}；不会继承其执行语义或权限。`),
     blockers: [],
     verifyMethod: 'inspect-effective-skill-catalog',
   }
