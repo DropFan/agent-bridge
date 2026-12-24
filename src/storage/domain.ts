@@ -25,6 +25,19 @@ const resourceSchema = z.object({
   executable: z.boolean(),
 })
 
+const skillMetadataSchema = z.object({
+  description: z.string().optional(),
+  whenToUse: z.string().optional(),
+  invocation: z.object({ modelInvocable: z.boolean(), userInvocable: z.boolean() }).optional(),
+  unsupportedFields: z.array(z.string()),
+})
+
+const materializedResourceSetSchema = z.object({
+  revision: z.string(),
+  files: z.array(resourceSchema),
+  directory: z.string(),
+})
+
 const agentDefinitionSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -70,6 +83,7 @@ const artifactSchema = z.object({
     contentHash: z.string(),
     sensitivity: z.enum(['public', 'unknown', 'sensitive']),
     resources: z.array(resourceSchema),
+    skill: skillMetadataSchema.optional(),
     command: z.object({ name: z.string(), argumentHint: z.string().optional(), promptTemplate: z.string() }).optional(),
     agent: agentDefinitionSchema.optional(),
     mcpServer: mcpServerIntentSchema.optional(),
@@ -130,7 +144,7 @@ const importPlanSchema: z.ZodType<ImportPlan> = z.object({
 const materializationSchema: z.ZodType<MaterializationRecord> = z.object({
   id: z.string(), artifactKey: z.string(), artifactIdentity: z.object({ kind: z.enum(['instruction', 'skill', 'command', 'agent', 'mcp-server', 'plugin-intent']), scope: z.enum(['user', 'project']), logicalName: z.string(), projectKey: z.string().optional() }),
   sourceEndpointId: z.enum(['claude-code', 'codex', 'dsh']), environmentId: z.string(), targetKind: z.enum(['system-prompt', 'skill-provider', 'command-wrapper', 'agent-preset']),
-  content: z.string(), contentHash: z.string(), command: z.object({ name: z.string(), argumentHint: z.string().optional(), promptTemplate: z.string() }).optional(), agent: agentDefinitionSchema.optional(), enabled: z.boolean(), createdAt: z.string(), updatedAt: z.string(), runId: z.string(),
+  content: z.string(), contentHash: z.string(), command: z.object({ name: z.string(), argumentHint: z.string().optional(), promptTemplate: z.string() }).optional(), agent: agentDefinitionSchema.optional(), skill: skillMetadataSchema.optional(), resourceSet: materializedResourceSetSchema.optional(), enabled: z.boolean(), createdAt: z.string(), updatedAt: z.string(), runId: z.string(),
 })
 const runSchema: z.ZodType<ImportRun> = z.object({
   id: z.string(), planId: z.string(), planDigest: z.string(), fence: z.number().int(), state: z.enum(['validating','materializing','verifying','completed','failed','rolled-back','rollback-failed','interrupted']),

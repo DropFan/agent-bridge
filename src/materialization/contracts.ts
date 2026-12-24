@@ -1,4 +1,10 @@
-import type { ArtifactIdentity, EndpointKind, PortableAgentDefinition } from '../shared/contracts.js'
+import type {
+  ArtifactIdentity,
+  EndpointKind,
+  PortableAgentDefinition,
+  PortableSkillMetadata,
+  StaticResource,
+} from '../shared/contracts.js'
 
 export type ImportRunState =
   | 'validating'
@@ -9,6 +15,12 @@ export type ImportRunState =
   | 'rolled-back'
   | 'rollback-failed'
   | 'interrupted'
+
+export interface MaterializedResourceSet {
+  revision: string
+  files: StaticResource[]
+  directory: string
+}
 
 export interface MaterializationRecord {
   id: string
@@ -21,6 +33,8 @@ export interface MaterializationRecord {
   contentHash: string
   command?: { name: string; argumentHint?: string | undefined; promptTemplate: string } | undefined
   agent?: PortableAgentDefinition | undefined
+  skill?: PortableSkillMetadata | undefined
+  resourceSet?: MaterializedResourceSet | undefined
   enabled: boolean
   createdAt: string
   updatedAt: string

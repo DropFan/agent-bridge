@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MaterializationRuntime } from '../src/materialization/runtime.js'
 import type { MaterializationRecord } from '../src/materialization/contracts.js'
@@ -51,6 +54,27 @@ describe('MaterializationRuntime', () => {
     winner = 'filesystem:project-dsh'
     expect(await runtime.verify(skill, '/repo')).toBe(false)
     await expect(runtime.verifyEnvironment('imported-claude-code', '/repo')).resolves.toEqual({ valid: false, diagnostic: 'skill-shadowed:deploy:filesystem:project-dsh' })
+    await runtime.dispose()
+  })
+
+  it('fails verification when a managed resource set is missing', async () => {
+    let registered = false
+    const services = { agentPresets: {
+      async register() { registered = true; return async () => { registered = false } },
+      async compositionInventory() { return registered ? [{ id: 'imported-claude-code', rows: [{ moduleName: '@local/agent-bridge/environment', enabled: true }] }] : [] },
+    } }
+    const runtime = new MaterializationRuntime({ get: (name: string) => (services as any)[name] } as any)
+    const skill: MaterializationRecord = {
+      ...record, artifactIdentity: { kind: 'skill', scope: 'user', logicalName: 'deploy' }, targetKind: 'skill-provider',
+      resourceSet: {
+        revision: 'r',
+        files: [{ relativePath: 'references/a.md', kind: 'reference', bytes: 1, contentHash: 'h', executable: false }],
+        directory: path.join(os.tmpdir(), `agent-bridge-missing-${randomUUID()}`),
+      },
+    }
+    await runtime.apply(skill)
+    expect(await runtime.verify(skill)).toBe(false)
+    await expect(runtime.verifyEnvironment('imported-claude-code')).resolves.toEqual({ valid: false, diagnostic: 'resource-directory-missing' })
     await runtime.dispose()
   })
 

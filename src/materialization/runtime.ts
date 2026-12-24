@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { MaterializationRecord } from './contracts.js'
 import { agentPresetDefinition } from './agent-preset.js'
 import { duplicateAgentName, duplicateSkillName } from './validation.js'
+import { verifyResourceSet } from './resources.js'
 
 interface SkillSummary {
   name: string
@@ -123,6 +124,11 @@ export class MaterializationRuntime {
     if (duplicate) return { valid: false, diagnostic: `duplicate-skill-name:${duplicate}` }
     const duplicateAgent = duplicateAgentName(enabled)
     if (duplicateAgent) return { valid: false, diagnostic: `duplicate-agent-name:${duplicateAgent}` }
+    for (const record of enabled) {
+      if (record.targetKind !== 'skill-provider' || !record.resourceSet) continue
+      const diagnostic = await verifyResourceSet(record.resourceSet)
+      if (diagnostic) return { valid: false, diagnostic }
+    }
     const skillDiagnostic = await this.inspectSkills(environmentId, enabled, cwd)
     if (skillDiagnostic) return { valid: false, diagnostic: skillDiagnostic }
     for (const record of enabled.filter((item) => item.targetKind === 'agent-preset')) {
@@ -153,6 +159,7 @@ export class MaterializationRuntime {
     const enabled = [...this.records.values()].filter((item) => item.environmentId === record.environmentId && item.enabled)
     if (duplicateSkillName(enabled) || duplicateAgentName(enabled)) return false
     if (record.targetKind === 'skill-provider') {
+      if (record.resourceSet && await verifyResourceSet(record.resourceSet)) return false
       return (await this.inspectSkills(record.environmentId, [record], cwd)) === undefined
     }
     if (record.targetKind === 'agent-preset') {

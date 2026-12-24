@@ -1,9 +1,16 @@
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ImportController } from '../src/application/import-controller.js'
 import { MemoryBridgeRepository } from '../src/storage/domain.js'
+import { SkillResourceStore } from '../src/materialization/resources.js'
+import { planArtifactKey } from '../src/planning/compare.js'
+import { observedSkillRevision } from '../src/shared/artifact-revision.js'
+import { sha256 } from '../src/shared/hash.js'
 import type { MaterializationRecord } from '../src/materialization/contracts.js'
 import type { ImportPlan } from '../src/planning/contracts.js'
-import type { ScanSnapshot } from '../src/shared/contracts.js'
+import type { CompatibilityAssessment, PortableArtifact, ScanSnapshot, StaticResource } from '../src/shared/contracts.js'
 
 class FakeRuntime {
   records = new Map<string, MaterializationRecord>()
@@ -21,6 +28,46 @@ class FakeRuntime {
   disableEnvironment(id: string) { return [...this.records.values()].filter((item) => item.environmentId === id).map((item) => ({ ...item, enabled: false })) }
   async verify(record: MaterializationRecord) { return !this.failVerify && this.records.get(record.id)?.contentHash === record.contentHash }
   dispose() {}
+}
+
+const skillCompatibility: CompatibilityAssessment = {
+  level: 'native', targetKind: 'skill-provider', risk: 'medium', summary: '', losses: [], blockers: [],
+}
+
+async function resourceFixture() {
+  const base = await mkdtemp(path.join(os.tmpdir(), 'agent-bridge-import-resources-'))
+  const skillDir = path.join(base, 'source', 'guide')
+  await mkdir(path.join(skillDir, 'references'), { recursive: true })
+  const content = '---\nname: guide\n---\nGuide body\n'
+  const contentHash = sha256(content)
+  const artifactFor = (guide: string): PortableArtifact => {
+    const resources: StaticResource[] = [{
+      relativePath: 'references/guide.md', kind: 'reference', bytes: Buffer.byteLength(guide), contentHash: sha256(guide), executable: false,
+    }]
+    return {
+      identity: { kind: 'skill', scope: 'user', logicalName: 'guide' },
+      source: { endpointId: 'claude-code', nativeRef: path.join(skillDir, 'SKILL.md'), observedRevision: observedSkillRevision(contentHash, resources) },
+      title: 'guide', normalizedContent: content, contentHash, sensitivity: 'public', resources,
+    }
+  }
+  const snapshotFor = (revision: number, artifact: PortableArtifact): ScanSnapshot => ({
+    id: 'scan', revision, startedAt: '2026-01-01T00:00:00Z', completedAt: '2026-01-01T00:00:01Z', state: 'success', endpoints: [], warnings: [],
+    artifacts: [{ artifact, compatibility: skillCompatibility }],
+  })
+  const operationFor = (artifact: PortableArtifact, input: { action: 'register' | 'update'; targetRevision: string; beforeHash?: string }) => ({
+    id: input.action === 'register' ? 'op' : 'op-2',
+    artifactKey: planArtifactKey('claude-code', artifact.identity),
+    artifactIdentity: artifact.identity, sourceEndpointId: 'claude-code' as const, targetEnvironmentId: 'imported-claude-code',
+    targetKind: 'skill-provider' as const, action: input.action, state: 'proposed' as const,
+    expectedSourceHash: artifact.source.observedRevision!, expectedTargetRevision: input.targetRevision,
+    ...(input.beforeHash ? { beforeHash: input.beforeHash } : {}),
+    afterHash: artifact.source.observedRevision!, risk: 'medium' as const, compatibility: skillCompatibility, approvalRequired: true, reasons: [],
+  })
+  const planFor = (id: string, revision: number, targetRevision: string, operations: ImportPlan['operations']): ImportPlan => ({
+    id, createdAt: '2026-01-01T00:00:02Z', scanId: 'scan', scanRevision: revision, projectLinkRevision: 0, targetRevision,
+    sourceEndpointIds: ['claude-code'], targetEnvironmentIds: ['imported-claude-code'], warnings: [], blockers: [], digest: `digest-${id}`, operations,
+  })
+  return { base, skillDir, artifactFor, snapshotFor, operationFor, planFor }
 }
 
 function fixture() {
@@ -178,5 +225,68 @@ describe('ImportController', () => {
     await controller.rollback({ runId: 'run' })
     expect(repository.listMaterializations().find((item) => item.id === 'current')?.enabled).toBe(false)
     expect(repository.listMaterializations().find((item) => item.id === 'other')?.enabled).toBe(true)
+  })
+
+  it('Skill 资源写入受管目录、参与修订并回收旧目录', async () => {
+    const { base, skillDir, artifactFor, snapshotFor, operationFor, planFor } = await resourceFixture()
+    await writeFile(path.join(skillDir, 'references', 'guide.md'), 'one')
+    const firstArtifact = artifactFor('one')
+    const key = planArtifactKey('claude-code', firstArtifact.identity)
+    const repository = new MemoryBridgeRepository()
+    await repository.saveSnapshot(snapshotFor(1, firstArtifact), { id: 'scan', type: 'scan', state: 'success', startedAt: '', summary: '' })
+    await repository.saveImportPlan(planFor('plan', 1, 'target', [operationFor(firstArtifact, { action: 'register', targetRevision: 'target' })]))
+    const runtime = new FakeRuntime()
+    const store = new SkillResourceStore(path.join(base, 'managed'))
+    const firstController = new ImportController(repository, runtime as any, {
+      observe: async () => ({ revision: 'target', observedAt: '', artifacts: [], complete: true, warnings: [] }),
+    }, store)
+    const firstRun = await firstController.execute({ planId: 'plan', planDigest: 'digest-plan', confirmed: true })
+    expect(firstRun.state).toBe('completed')
+    const firstRecord = repository.listMaterializations()[0]!
+    expect(firstRecord.contentHash).toBe(firstArtifact.source.observedRevision)
+    expect(firstRecord.resourceSet).toBeDefined()
+    expect(await readFile(path.join(firstRecord.resourceSet!.directory, 'references', 'guide.md'), 'utf8')).toBe('one')
+    expect(repository.baselines().get(key)?.sourceHash).toBe(firstArtifact.source.observedRevision)
+    const firstDirectory = firstRecord.resourceSet!.directory
+
+    await writeFile(path.join(skillDir, 'references', 'guide.md'), 'two')
+    const secondArtifact = artifactFor('two')
+    await repository.saveSnapshot(snapshotFor(2, secondArtifact), { id: 'scan', type: 'scan', state: 'success', startedAt: '', summary: '' })
+    await repository.saveImportPlan(planFor('plan-2', 2, 'target-2', [operationFor(secondArtifact, {
+      action: 'update', targetRevision: 'target-2', beforeHash: firstArtifact.source.observedRevision!,
+    })]))
+    const secondController = new ImportController(repository, runtime as any, {
+      observe: async () => ({
+        revision: 'target-2', observedAt: '', complete: true, warnings: [],
+        artifacts: [{ key: 'imported-claude-code:skill:user::guide', kind: 'skill', logicalName: 'guide', contentHash: firstArtifact.source.observedRevision, ownership: 'bridge-managed' }],
+      }),
+    }, store)
+    const secondRun = await secondController.execute({ planId: 'plan-2', planDigest: 'digest-plan-2', confirmed: true })
+    expect(secondRun.state).toBe('completed')
+    const secondRecord = repository.listMaterializations()[0]!
+    expect(secondRecord.resourceSet!.directory).not.toBe(firstDirectory)
+    expect(await readFile(path.join(secondRecord.resourceSet!.directory, 'references', 'guide.md'), 'utf8')).toBe('two')
+    await expect(readFile(path.join(firstDirectory, 'references', 'guide.md'))).rejects.toThrow()
+    expect(repository.baselines().get(key)?.sourceHash).toBe(secondArtifact.source.observedRevision)
+  })
+
+  it('Skill 导入失败时回滚并清理刚写入的资源目录', async () => {
+    const { base, skillDir, artifactFor, snapshotFor, operationFor, planFor } = await resourceFixture()
+    await writeFile(path.join(skillDir, 'references', 'guide.md'), 'one')
+    const artifact = artifactFor('one')
+    const repository = new MemoryBridgeRepository()
+    await repository.saveSnapshot(snapshotFor(1, artifact), { id: 'scan', type: 'scan', state: 'success', startedAt: '', summary: '' })
+    await repository.saveImportPlan(planFor('plan', 1, 'target', [operationFor(artifact, { action: 'register', targetRevision: 'target' })]))
+    const runtime = new FakeRuntime()
+    runtime.failVerify = true
+    const store = new SkillResourceStore(path.join(base, 'managed'))
+    const controller = new ImportController(repository, runtime as any, {
+      observe: async () => ({ revision: 'target', observedAt: '', artifacts: [], complete: true, warnings: [] }),
+    }, store)
+    await expect(controller.execute({ planId: 'plan', planDigest: 'digest-plan', confirmed: true })).rejects.toThrow('verify-failed')
+    expect(repository.listMaterializations()).toHaveLength(0)
+    expect(repository.baselines().size).toBe(0)
+    const leftovers = await readdir(store.root, { recursive: true }).catch(() => [])
+    expect(leftovers.some((name) => String(name).endsWith('guide.md'))).toBe(false)
   })
 })

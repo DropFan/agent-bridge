@@ -16,6 +16,7 @@ import type {
   RollbackRunRequest,
 } from '../materialization/contracts.js'
 import type { MaterializationRuntime } from '../materialization/runtime.js'
+import { SkillResourceStore } from '../materialization/resources.js'
 
 export interface TargetObserver { observe(signal?: AbortSignal): Promise<DshTargetObservation> }
 
@@ -24,6 +25,7 @@ export class ImportController {
     private readonly repository: BridgeRepository,
     private readonly runtime: MaterializationRuntime,
     private readonly targetObserver: TargetObserver,
+    private readonly resources: SkillResourceStore = new SkillResourceStore(),
   ) {}
 
   async restore(): Promise<void> {
@@ -66,19 +68,29 @@ export class ImportController {
         const id = `materialization:${operation.artifactKey}`
         const existing = before.get(id)
         if (existing && existing.contentHash !== operation.beforeHash && operation.action === 'update') throw new Error(`target-changed:${operation.artifactKey}`)
+        const resourceSet = operation.targetKind === 'skill-provider' && assessed.artifact.resources.length > 0
+          ? await this.resources.write(operation.artifactKey, assessed.artifact)
+          : undefined
         const now = new Date().toISOString()
         const record: MaterializationRecord = {
           id, artifactKey: operation.artifactKey, artifactIdentity: operation.artifactIdentity,
           sourceEndpointId: operation.sourceEndpointId, environmentId: operation.targetEnvironmentId,
           targetKind: operation.targetKind, content: assessed.artifact.normalizedContent,
-          contentHash: operation.afterHash, command: assessed.artifact.command, agent: assessed.artifact.agent, enabled: true, createdAt: existing?.createdAt ?? now, updatedAt: now, runId,
+          contentHash: operation.afterHash, command: assessed.artifact.command, agent: assessed.artifact.agent,
+          skill: assessed.artifact.skill, resourceSet, enabled: true, createdAt: existing?.createdAt ?? now, updatedAt: now, runId,
         }
-        await this.runtime.apply(record)
+        try {
+          await this.runtime.apply(record)
+        } catch (error) {
+          if (resourceSet) await this.resources.remove(resourceSet.directory).catch(() => undefined)
+          throw error
+        }
         try {
           await this.repository.putMaterialization(record)
         } catch (error) {
           if (existing) await this.runtime.apply(existing)
           else await this.runtime.remove(record.id)
+          if (resourceSet) await this.resources.remove(resourceSet.directory).catch(() => undefined)
           throw error
         }
         run.operationResults.push({ operationId: operation.id, materializationId: id, state: 'completed' })
@@ -94,6 +106,7 @@ export class ImportController {
       }
       run = { ...run, state: 'completed', endedAt: new Date().toISOString() }
       await this.repository.putRun(run)
+      await this.removeReplacedResources(before)
       return run
     } catch (error) {
       const diagnostic = error instanceof Error ? error.message : 'unknown-import-error'
@@ -101,9 +114,12 @@ export class ImportController {
       for (const result of [...run.operationResults].reverse()) {
         if (!result.materializationId) continue
         try {
+          const current = this.repository.listMaterializations().find((item) => item.id === result.materializationId)
           const previous = before.get(result.materializationId)
           if (previous) { await this.runtime.apply(previous); await this.repository.putMaterialization(previous) }
           else { await this.runtime.remove(result.materializationId); await this.repository.deleteMaterialization(result.materializationId) }
+          const currentDirectory = current?.resourceSet?.directory
+          if (currentDirectory && currentDirectory !== previous?.resourceSet?.directory) await this.resources.remove(currentDirectory)
           result.state = 'rolled-back'
         } catch { result.state = 'rollback-failed'; rollbackFailed = true }
       }
@@ -187,6 +203,19 @@ export class ImportController {
   }
 
   runs(): ImportRun[] { return this.repository.listRuns() }
+
+  private async removeReplacedResources(before: ReadonlyMap<string, MaterializationRecord>): Promise<void> {
+    const currentDirectories = new Set(
+      this.repository.listMaterializations()
+        .map((record) => record.resourceSet?.directory)
+        .filter((directory): directory is string => directory !== undefined),
+    )
+    for (const record of before.values()) {
+      const directory = record.resourceSet?.directory
+      if (!directory || currentDirectories.has(directory)) continue
+      await this.resources.remove(directory).catch(() => undefined)
+    }
+  }
 
   private requireSnapshot(id: string, revision: number): ScanSnapshot {
     const snapshot = this.repository.latestSnapshot()

@@ -43,11 +43,13 @@ export function apply(ctx: Context, config: EnvironmentConfig): Array<() => void
     })
     return skills.register({
       name: record.artifactIdentity.logicalName,
-      description: `Imported from ${record.sourceEndpointId} by Agent Bridge.`,
+      description: record.skill?.description ?? `Imported from ${record.sourceEndpointId} by Agent Bridge.`,
+      ...(record.skill?.whenToUse ? { whenToUse: record.skill.whenToUse } : {}),
       content: record.content,
       source: 'runtime',
       provider: `agent-bridge:${record.sourceEndpointId}`,
-      invocation: { modelInvocable: true, userInvocable: true },
+      invocation: record.skill?.invocation ?? { modelInvocable: true, userInvocable: true },
+      ...(record.resourceSet ? { resourceBase: { kind: 'directory', path: record.resourceSet.directory } } : {}),
     })
   })
 }
