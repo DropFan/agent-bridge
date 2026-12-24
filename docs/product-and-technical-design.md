@@ -1,11 +1,11 @@
 # Agent Bridge 产品与技术方案
 
-- 状态：方案草案 v2；Phase 0–2、Phase 3A-1 环境管理、Phase 3A-2 ProjectLink、Phase 3B Commands 与 Phase 3C Agent Definitions 已实现
+- 状态：方案草案 v2；Phase 0–2、Phase 3A-1 环境管理、Phase 3A-2 ProjectLink、Phase 3B Commands、Phase 3C Agent Definitions、Phase 3D MCP/Plugin 意图归档、Phase 3E Conversations 只读索引/DSH 导出与 Phase 3F Skills 静态资源已实现
 - 日期：2026-11-06
 - 目标宿主：DeepSeek Harness（Cordis Host + Client 插件）
 - 产品名：Agent Bridge
 
-> 当前门禁：仅 materialize 用户明确确认、执行前重新校验且由 Agent Bridge 管理的 Instructions、无脚本 Skills、静态 Prompt Commands 与安全 Agent Definitions；不修改来源端、不传播删除、不自动处理 High/Forbidden 类别。
+> 当前门禁：仅 materialize 用户明确确认、执行前重新校验且由 Agent Bridge 管理的 Instructions、无脚本 Skills（含受限静态 references/assets）、静态 Prompt Commands 与安全 Agent Definitions；不修改来源端、不传播删除、不自动处理 High/Forbidden 类别。
 
 ## 1. 产品定义
 
@@ -97,8 +97,8 @@ MVP 不面向多人组织集中策略管理。组织策略只识别和尊重，�
 | 用户/项目 Instructions | Phase 0 | `systemPrompt` contribution / preset scope | Phase 2 | 是 | 保留来源和作用域，冲突显式处理 |
 | `AGENTS.md` / `CLAUDE.md` | Phase 0 | workspace-sensitive instruction | Phase 2 | 是 | 不直接覆盖源文件 |
 | Skills 正文 | Phase 0 | DSH `skills` provider | Phase 2 | 是 | 按需加载，扫描时不执行 |
-| Skill references/assets | Phase 0 | 受控 resource base | Phase 2 | 是 | 路径、大小和类型受限 |
-| Skill scripts | 仅静态清单/hash | 隔离资源，默认不执行 | 逐项 High 审批 | 受限 | 不因导入而自动获得执行信任 |
+| Skill references/assets | Phase 0 | 受控 resource base（`resourceBase: directory`） | Phase 3F | 是 | 仅 references/assets；路径、大小和类型受限 |
+| Skill scripts | 仅静态清单/hash | 不导入；不执行 | 否（blocked） | 受限 | 不因导入而自动获得执行信任 |
 | Commands | Phase 3 | DSH command 或安全 prompt wrapper | Phase 3 | 受限 | 仅迁移语义明确的安全子集 |
 | Agent definitions | Phase 3 | agent preset / prompt / tool policy | Phase 3 | 受限 | 不直接注册外部执行 provider |
 | MCP 定义 | Phase 3 | 无秘密安装/配置意图 | Phase 3 | 受限 | 不读取或复制秘密值，目标端重新授权 |
@@ -148,6 +148,7 @@ MVP 不面向多人组织集中策略管理。组织策略只识别和尊重，�
 - Host `subprocess` 支持 canonical executable 解析、argv 数组执行、取消、有界输出和退出等待。
 - Host `systemPrompt.section()` 可注册全局或 scoped prompt section。
 - Host `skills.registerProvider()` / `skills.register()` 可提供 global 或 preset-scoped Skills，并支持按需加载正文。
+- DSH Skill 支持 `resourceBase: {kind:'directory', path} | {kind:'url', url} | {kind:'opaque', description}`；`directory` 时 skill 工具向模型提示资源基址，模型按需读取相对路径资源，DSH 不自动加载或执行资源。
 - Host `agentPresets.register()` 可注册独立 Agent preset 和 Cordis composition。
 - Host `commands.register()` 注册的是带 handler 的可执行命令，不等同于静态 prompt 文件。
 - Host `subagents.registerProvider()` 注册的是可信执行 provider，不等同于外部 agent 文本定义。
@@ -157,7 +158,7 @@ MVP 不面向多人组织集中策略管理。组织策略只识别和尊重，�
 ### 4.2 设计决定
 
 - Instructions 优先编译为 scoped `systemPrompt` contribution。
-- Skills 优先由 Agent Bridge `skills` provider 提供，不复制进 DSH 私有目录。
+- Skills 优先由 Agent Bridge `skills` provider 提供，不复制进 DSH 私有目录；references/assets 作为静态资源写入 Agent Bridge 管理的资源目录，并通过 `resourceBase` 指向该 skill 的目录。
 - 导入内容默认组成来源独立的 DSH environment/preset：
   - `Imported from Claude Code`
   - `Imported from Codex`
@@ -402,6 +403,13 @@ interface ArtifactTarget { /* render/plan for another Harness */ }
 ### 7.3 Identity
 
 `kind + scope + projectKey + logicalName` 构成 portable identity。路径只是 native reference，不单独作为逻辑身份。来源 endpoint ID 是 provenance 的一部分；第一版不同来源的同名 artifact 不自动合并。
+
+### 7.4 Skill 元数据与静态资源
+
+- `PortableArtifact.skill?` 只保存安全映射后的 `description`、`whenToUse`、`invocation`（`modelInvocable`、`userInvocable`）与 `unsupportedFields` 字段名列表。`allowed-tools`、`hooks` 等来源字段不保存其语义，也不转换为 DSH 权限、Hook 或执行行为；它们只作为兼容性 losses 展示。
+- `PortableArtifact.resources[]` 是扫描时的静态清单：`relativePath` 相对所属 skill 目录（POSIX 分隔符）、`kind`、`bytes`、`contentHash`、`executable`，不含资源正文。单文件上限 8MiB，单 Skill 资源合计上限 64MiB；符号链接跳过。
+- 来源修订 `observedRevision = sha256(contentHash + ':' + resourceRevision)`，`resourceRevision` 由资源清单按 `relativePath` 排序后编码。compare、validate 与 baseline 对带资源 Skill 使用该修订，因此正文不变、资源变化也会触发更新计划。
+- 导入成功后 `MaterializationRecord.resourceSet = {revision, files[], directory}` 是目标侧清单：`revision` 是资源清单摘要，`files[]` 与快照清单一致，`directory` 是受管绝对路径（不进入 PortableArtifact）。默认资源根为 `$DSH_PROFILE_DIR`（未设置时为 `~/.dsh`）下的 `agent-bridge/resources`，目录 0700、文件 0600；导入写入唯一子目录并在回滚/替换时清理。
 
 ## 8. 数据流与比较
 
@@ -733,6 +741,8 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 
 会话多来源补充（2026-12-23）：Conversations 索引扩展为 `dsh`、`claude-code`、`codex` 三个独立 provider，存储 schema、Host/Client Remote 和 UI 按 provider 分区展示，刷新失败时保留上次索引并标记 `refresh-failed`。Claude Code 仅扫描 `~/.claude/projects/<encoded>/` 顶层项目的顶层 `.jsonl`（不递归 subagent），优先读取 `.session_cache.json` 的 `rename_name`/`summary`/时间元数据；缺少标题或时间时通过 `readSafeRegularFileSlice` 读取有界头 64KiB/尾 256KiB 窗口，提取 cwd、最早时间、sessionId 与最后 `ai-title.aiTitle`，标题优先级为 `rename_name`（user）→`summary`（provider）→`aiTitle`（provider）。只保存安全投影元数据，不保存首条用户正文等字段；Claude 无官方会话级 lineage，显式标记 `lineage-unavailable`，最多保留 5000 条。Codex 通过 `node:child_process` 启动官方 `codex app-server`，初始化后分页调用 `thread/list`（`useStateDbOnly: true`、`updated_at` 降序、显式包含全部 sourceKinds），只投影白名单字段（id、sessionId、forkedFromId、parentThreadId、name、时间、cwd、状态、source、ephemeral 等），不保存 preview/path/extra/environments/gitInfo/turns，不读取 SQLite/rollout；子进程有 45 秒超时、16MiB stdout 上限、50 页/5000 条上限和 AbortSignal 清理。Host 通过 `subprocess.resolveExecutable` 解析 Codex 可执行文件。进入 Conversations 标签页时自动刷新一次，手动刷新按钮保留；只有 DSH 行支持导出。客户端提供来源筛选、标题/会话 ID/路径/Agent 关键词搜索、状态筛选（有标题、无标题、运行中、子代理、重复候选）以及每个来源 25 条的增量加载。
 
+Phase 3F 实现状态（2026-12-24）：已完成 Skills 静态资源（references/assets）的端到端导入与 P0 契约修复。Skills frontmatter 使用无新依赖的受限解析，只映射 `name`、`description`、`when_to_use`/`whenToUse`、`user-invocable` 与 `disable-model-invocation`（调用策略只能收窄）；其它字段（含 `allowed-tools`、`hooks`、`paths`、`context`、`agent`、`model` 等）记入 `unsupportedFields` 并作为兼容性 losses 展示，不授予工具、不启用 Hook、不改变执行行为；带 unsupportedFields 的 Skill 评估为 adapted/medium。发现阶段资源 `relativePath` 改为 skill 目录相对路径，继续只读保留 references/assets/scripts 清单（单文件 8MiB、单 Skill 合计 64MiB、符号链接跳过）；`scripts/` 或有可执行位的资源现在由 compatibility 直接 blocked/high（`scripted-skill-outside-phase-one` / `executable-skill-resource-outside-phase-one`），planner 不再使用另一套判定。导入时逐文件从来源复读并校验大小、SHA-256、可执行位与 `observedRevision`，写入 `$DSH_PROFILE_DIR`（缺省 `~/.dsh`）下的受管资源目录；`MaterializationRecord` 保存 `resourceSet`（revision/files/directory），DSH skill 注册使用 `resourceBase: {kind:'directory', path}`，DSH 仅提示并按需读取，不自动加载或执行。带资源 Skill 的 `artifactRevision`、baseline、compare、validate 与 target observation 使用 `observedRevision`（无资源 Skill 继续使用 contentHash，兼容既有基线），因此资源-only 变化会触发 update。runtime 与 environment verify 检查资源目录、文件哈希、缺失或额外文件以及有效 provider，失败时降级；导入失败会回滚并清理本次目录，更新成功后清理不再被引用的旧目录。自动测试覆盖发现、兼容性、规划、资源 store、导入事务/回滚/更新清理及 runtime verify；真实 DSH 会话中模型按 resource base 读取资源仍为人工验收项。
+
 技术债加固（2026-12-23）：来源文件读取统一通过 O_NOFOLLOW 打开、有界读取和读取前后 realpath/fstat 稳定性复核，检测读取期间的文件替换（`file-changed-during-read`）；scan snapshot 在 Domain/Memory 仓库写入时按最近 10 份或 30 天清理并始终保留最新快照，activity 清理超过 90 天的记录；Claude Code/Codex 的用户/项目目录和版本输出契约已加入自动测试。当前开发机探测版本为 Claude Code 2.1.357、Codex CLI 0.179.0（macOS arm64）；这不是对未来版本的全量保证，后续上游变化仍需复核。
 
 ### Phase 4：DSH 导出与受控自动化
@@ -750,7 +760,7 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 
 ### 14.1 已核实事实
 
-- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B、Phase 3C、Phase 3D 的无秘密 MCP/Plugin 意图归档与 Phase 3E 的 DSH/Claude Code/Codex 会话只读元数据索引和 DSH 派生 Markdown 导出，并以 DSH `0.3.0-rc.4` 对齐依赖；相关自动测试通过，真机重启后的 Agent preset 与真实会话 Conversations 验收仍待执行。
+- Agent Bridge 已实现 Phase 0–2、Phase 3A-1/3A-2、Phase 3B、Phase 3C、Phase 3D 的无秘密 MCP/Plugin 意图归档、Phase 3E 的 DSH/Claude Code/Codex 会话只读元数据索引和 DSH 派生 Markdown 导出，以及 Phase 3F 的 Skills 受限 frontmatter 解析与 references/assets 受管资源基址导入，并以 DSH `0.3.0-rc.4` 对齐依赖；相关自动测试通过，真机重启后的 Agent preset、真实会话 Conversations 与真实 Skill 资源按需读取验收仍待执行。
 - 当前仓库采用 TypeScript 单 package、Vitest、tsdown 和 Zod，并包含 Host/Client bundle、Remote contract、storage domain 与自动测试。
 - DSH 当前提供 `settings.section`、`storageDomain`、`subprocess`、`systemPrompt`、`skills`、`agentPresets`、`commands`、`subagents` 和安全 settings view 等契约，具体见第 4 节。
 - DSH 插件 UI 应使用 locale 和 theme tokens，不依赖私有 Client UI 包。
@@ -766,13 +776,13 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 6. 当前发现范围包括 Instructions、项目规则、Skills、静态 Prompt Commands、Agent Definitions，以及仅归档的无秘密 MCP/Plugin 意图；来源端始终只读。
 7. 所有 DSH runtime 变更必须来自未过期的不可变计划，并经用户明确确认。
 8. 端点只读不等于零落盘：允许保存脱敏的插件派生数据。
-9. 带 scripts 的 Skill 是 High；扫描不执行，导入不自动赋予执行信任。
+9. 带 scripts 或可执行资源的 Skill 为 High，且当前阶段 blocked；扫描不执行，导入不自动赋予执行信任。
 10. Forbidden 类别不可通过设置解锁。
 
 ### 14.3 待验证假设
 
 - Claude Code/Codex 上游新版本的目录布局/版本输出变化需要持续复核；当前契约测试锁定已观察布局，不能替代完整版本矩阵。
-- Skills references/assets 作为 DSH resource base 的完整安全寻址方式。
+- DSH skills `resourceBase` 在真实会话及未来版本中的按需读取表现；Phase 3F 已实现目录基址与路径/哈希校验，但真实会话验收尚未完成。
 - Agent definitions 的后续扩展：更多来源工具映射、来源版本矩阵，以及工具/feature 字段的安全等价语义。
 - Claude Code/Codex 可安全批量调用的官方 Markdown 导出接口，以及其会话元数据格式跨版本兼容性。
 - 未来 DSH → 目标 Harness 的公开写入能力。
@@ -785,6 +795,6 @@ Phase 3E 实现状态（2026-12-22）：已完成 DSH Conversations 只读元数
 2. Windows/Linux 支持时间；新增平台会扩大路径、进程和锁测试矩阵。
 3. storage 清除入口、卸载删除行为和跨表事务补偿策略（自动保留期清理已实现）。
 4. 是否允许用户将 imported environment 明确提升为全局贡献；默认仍保持来源隔离。
-5. Skills references/assets 的完整 resource base；scripts 继续保持不可执行。
+5. Skills references/assets 的目录型 resource base 已在 Phase 3F 实现；后续是否支持其它提供方式另行评估，scripts 继续保持不可执行。
 6. Conversations 正文索引方式；默认关闭，当前已交付 DSH、Claude Code、Codex 元数据索引与 DSH 派生 Markdown 导出。
 7. “低成本切换”的市场表述继续采用有限承诺，不暗示平台专属数据无损迁移。
